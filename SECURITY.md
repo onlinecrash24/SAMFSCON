@@ -111,4 +111,4 @@ re-measured after the fix. The reviews are listed at
   path and the Kerberos configuration it writes, the nginx front, the image's
   supply chain, and what answers before sign-in. Three findings and six
   smaller ones; all were fixed on the development branch on 7 November 2026
-  and ship in the first release after 0.2.0.
+  and shipped in 0.3.0.
