@@ -386,6 +386,12 @@ outside this console:
 **Front end**: `npm run build` and `npm run typecheck` must be clean, and the console gets clicked
 through in both German and English — including with the network unplugged, for the error paths.
 
+## Security
+
+How to report a vulnerability, what is in scope, and what this console holds on purpose is in
+[SECURITY.md](SECURITY.md). The console is reviewed externally before it goes into production
+there; the reviews are listed at [rowie.at/security-audits](https://rowie.at/security-audits/).
+
 ## Licence
 
 AGPL-3.0-or-later, the same as SAMADCON. See [LICENSE](LICENSE).

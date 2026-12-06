@@ -408,6 +408,13 @@ muss außerhalb dieser Konsole existieren:
 **Oberfläche**: `npm run build` und `npm run typecheck` müssen sauber sein, und die Konsole wird auf
 Deutsch und Englisch durchgeklickt — auch mit gezogenem Netzwerkkabel, für die Fehlerpfade.
 
+## Sicherheit
+
+Wie man eine Schwachstelle meldet, was in den Umfang fällt und was diese Konsole absichtlich
+hält, steht in [SECURITY.md](SECURITY.md) (englisch). Die Konsole wird extern geprüft, bevor sie
+dort in Produktion geht; die Prüfungen stehen unter
+[rowie.at/security-audits](https://rowie.at/security-audits/).
+
 ## Lizenz
 
 AGPL-3.0-or-later, wie SAMADCON. Siehe [LICENSE](LICENSE).
