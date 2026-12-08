@@ -113,6 +113,13 @@ class Settings(BaseSettings):
     servers_file: Path | None = Field(
         default=None, description="JSON file with pre-configured server profiles"
     )
+    # Realms a server may name for itself and be believed. The configured realm
+    # and the realms of the profiles are trusted without being listed; this is
+    # for the ones that appear in neither — see samfscon.srv.targets.
+    trusted_realms: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description="Further Kerberos realms an unauthenticated probe may supply",
+    )
     # Off unless switched on. With it on, anybody who can reach the sign-in
     # page can make this container open SMB connections to a host of their
     # choosing — the probe runs before anyone has signed in. Profiles are the
@@ -207,7 +214,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("kdc_hosts", mode="before")
+    @field_validator("kdc_hosts", "trusted_realms", mode="before")
     @classmethod
     def _split_hosts(cls, value: object) -> object:
         # Compose passes a comma-separated string; pydantic would otherwise try

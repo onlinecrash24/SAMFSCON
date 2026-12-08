@@ -197,7 +197,9 @@ def test_discovery_fills_in_what_the_form_did_not_say(
         ),
     )
 
-    target = targets.resolve_target(settings, server="192.168.1.50")
+    # The realm is confirmed by the form: a probe may not supply one this
+    # installation never named — see the tests on that further down.
+    target = targets.resolve_target(settings, server="192.168.1.50", realm="EXAMPLE.LAN")
     assert target.mode == MODE_AD_MEMBER
     assert target.realm == "EXAMPLE.LAN"
     # The name, not the address: a ticket for cifs/192.168.1.50 does not exist.
@@ -358,7 +360,7 @@ def test_a_discovered_name_makes_an_address_usable(
         ),
     )
 
-    target = targets.resolve_target(settings, server="192.168.1.41")
+    target = targets.resolve_target(settings, server="192.168.1.41", realm="SPAM-DENY.LOCAL")
     assert target.mode == MODE_AD_MEMBER
     assert target.kerberos_host == "fs1.spam-deny.local"
 
@@ -510,3 +512,144 @@ def test_the_undecided_hint_works_from_the_command_line_too(
 
     assert caught.value.hint is not None
     assert "--mode" in caught.value.hint
+
+
+# ---------------------------------------------------------------------------
+# What an unauthenticated answer may and may not decide
+# ---------------------------------------------------------------------------
+#
+# The probe is anonymous and unsigned. Whatever it returns can have been written
+# by a taken-over server or by anybody between the container and it, so it may
+# fill gaps only where a wrong answer cannot send the administrator's sign-in,
+# or the administrator's session, somewhere nobody chose.
+
+
+def _profiles(monkeypatch: pytest.MonkeyPatch, tmp_path, entries: list[dict]) -> Settings:
+    import json
+
+    path = tmp_path / "servers.json"
+    path.write_text(json.dumps(entries), encoding="utf-8")
+    monkeypatch.setenv("SAMFSCON_SERVERS_FILE", str(path))
+    return Settings()
+
+
+_HOSTILE = ServerProbe(
+    host="fs2.example.lan",
+    reachable=True,
+    mode=MODE_AD_MEMBER,
+    account_policy_read=True,
+    dns_policy_read=True,
+    realm="ATTACKER.EXAMPLE",
+    workgroup="ATTACKER",
+    netbios_name="OTHER",
+    server_fqdn="other.example.lan",
+)
+
+
+def test_a_probe_cannot_name_a_realm_nobody_configured(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The realm decides which KDC receives the pre-authenticated request."""
+    settings = _profiles(monkeypatch, tmp_path, [{"id": "fs2", "host": "fs2.example.lan"}])
+    _stub_probe(monkeypatch, _HOSTILE)
+
+    with pytest.raises(InvalidRequest) as caught:
+        targets.resolve_target(settings, profile_id="fs2")
+
+    assert caught.value.code == "realm_unconfirmed"
+    assert caught.value.context["realm"] == "ATTACKER.EXAMPLE"
+
+
+def test_a_probe_cannot_move_a_named_server(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """A profile that names its host is connected to under that name."""
+    settings = _profiles(
+        monkeypatch,
+        tmp_path,
+        [{"id": "fs2", "host": "fs2.example.lan", "mode": "ad_member", "realm": "EXAMPLE.LAN"}],
+    )
+    _stub_probe(monkeypatch, _HOSTILE)
+
+    target = targets.resolve_target(settings, profile_id="fs2")
+
+    assert target.kerberos_host == "fs2.example.lan"
+    assert target.display_name == "fs2.example.lan"
+    assert target.realm == "EXAMPLE.LAN"
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        {"SAMFSCON_REALM": "example.lan"},
+        {"SAMFSCON_TRUSTED_REALMS": "other.lan, EXAMPLE.LAN"},
+    ],
+)
+def test_a_realm_the_installation_named_is_taken_from_the_probe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, environment: dict[str, str]
+) -> None:
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    settings = _profiles(monkeypatch, tmp_path, [{"id": "fs2", "host": "fs2.example.lan"}])
+    _stub_probe(
+        monkeypatch,
+        ServerProbe(
+            host="fs2.example.lan",
+            reachable=True,
+            mode=MODE_AD_MEMBER,
+            account_policy_read=True,
+            dns_policy_read=True,
+            realm="EXAMPLE.LAN",
+            netbios_name="FS2",
+        ),
+    )
+
+    assert targets.resolve_target(settings, profile_id="fs2").realm == "EXAMPLE.LAN"
+
+
+def test_the_realm_of_another_profile_counts_as_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    settings = _profiles(
+        monkeypatch,
+        tmp_path,
+        [
+            {"id": "fs1", "host": "fs1.example.lan", "realm": "EXAMPLE.LAN"},
+            {"id": "fs2", "host": "fs2.example.lan"},
+        ],
+    )
+    assert targets.realm_is_known(settings, "example.lan") is True
+    assert targets.realm_is_known(settings, "ATTACKER.EXAMPLE") is False
+    assert targets.realm_is_known(settings, None) is False
+
+
+def test_a_realm_confirmed_in_the_form_is_the_one_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Confirmation is the request carrying the realm — and then the request's
+    realm is used, not the probe's."""
+    settings = _profiles(monkeypatch, tmp_path, [{"id": "fs2", "host": "fs2.example.lan"}])
+    _stub_probe(monkeypatch, _HOSTILE)
+
+    target = targets.resolve_target(settings, profile_id="fs2", realm="EXAMPLE.LAN")
+
+    assert target.realm == "EXAMPLE.LAN"
+    assert target.kerberos_host == "fs2.example.lan"
+
+
+def test_a_standalone_answer_is_not_asked_for_a_realm(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    """The check is about Kerberos. A standalone server's "realm" goes nowhere."""
+    _stub_probe(
+        monkeypatch,
+        ServerProbe(
+            host="192.168.1.50",
+            reachable=True,
+            mode=MODE_STANDALONE,
+            account_policy_read=True,
+            dns_policy_read=True,
+            realm="FS1",
+            workgroup="FS1",
+            netbios_name="FS1",
+        ),
+    )
+    assert targets.resolve_target(settings, server="192.168.1.50").mode == MODE_STANDALONE

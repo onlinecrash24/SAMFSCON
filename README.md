@@ -243,6 +243,14 @@ form then asks which kind of server it is rather than choosing for you — with 
 choice is informed. Guessing standalone against a domain member would hold a password that
 Kerberos made unnecessary; guessing the other way would wait for a ticket no KDC will issue.
 
+**What the server says about itself is not taken on trust.** That query is unauthenticated and
+unsigned, so its answer can be somebody else's. A server configured by name is connected to under
+that name, whatever name it reports. A realm it reports is used only if the installation already
+names it — `SAMFSCON_REALM`, the `realm` of a profile, or `SAMFSCON_TRUSTED_REALMS` — and is
+otherwise shown in the form, marked as unverified, for you to confirm. For a server configured by
+address the reported name is still used, because there is no other; name your servers by name, and
+give every profile its realm.
+
 ## Milestones
 
 | # | Scope | Status |

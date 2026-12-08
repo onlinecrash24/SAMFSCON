@@ -63,6 +63,13 @@ export interface ServerProbe {
   is_domain_controller: boolean
   notes: string[]
   allow_standalone: boolean
+  /**
+   * Whether the sign-in will have a realm without the form sending one —
+   * configured for this server, or named by the server and known to the
+   * installation. False means the realm above, if any, is only the server's
+   * own word, and the form has to show it for somebody to confirm.
+   */
+  realm_settled: boolean
 }
 
 /**

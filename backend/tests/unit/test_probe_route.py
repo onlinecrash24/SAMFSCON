@@ -109,3 +109,51 @@ def test_the_default_id_without_a_default_server_is_refused(client, configure, p
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "no_target"
     assert probed == []
+
+
+# ---------------------------------------------------------------------------
+# Whether the realm the server named needs somebody to look at it
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def answering(monkeypatch: pytest.MonkeyPatch):
+    def apply(realm: str | None) -> None:
+        monkeypatch.setattr(
+            discovery,
+            "probe",
+            lambda host, _settings: ServerProbe(host=host, reachable=True, realm=realm),
+        )
+        monkeypatch.setattr(ratelimit.probe_limiter, "check", lambda _key: None)
+
+    return apply
+
+
+def test_an_unknown_realm_is_reported_as_unsettled(client, configure, answering) -> None:
+    configure(custom=False)
+    answering("ATTACKER.EXAMPLE")
+    body = probe(client, profile_id="fs1").json()
+    assert body["realm"] == "ATTACKER.EXAMPLE"
+    assert body["realm_settled"] is False
+
+
+def test_a_trusted_realm_is_settled(client, configure, answering, monkeypatch) -> None:
+    monkeypatch.setenv("SAMFSCON_TRUSTED_REALMS", "EXAMPLE.LAN")
+    configure(custom=False)
+    answering("EXAMPLE.LAN")
+    assert probe(client, profile_id="fs1").json()["realm_settled"] is True
+
+
+def test_a_configured_realm_is_settled_whatever_the_server_says(
+    client, configure, answering, monkeypatch
+) -> None:
+    monkeypatch.setenv("SAMFSCON_REALM", "EXAMPLE.LAN")
+    configure(custom=False, default_host="fs0.example.lan")
+    answering("ATTACKER.EXAMPLE")
+    assert probe(client, profile_id="__default__").json()["realm_settled"] is True
+
+
+def test_no_realm_at_all_is_unsettled(client, configure, answering) -> None:
+    configure(custom=False)
+    answering(None)
+    assert probe(client, profile_id="fs1").json()["realm_settled"] is False

@@ -61,6 +61,8 @@ export const de = {
     'Hier ist kein Server eingerichtet, und eine Adresse einzutippen ist abgeschaltet. Der Betreiber setzt SAMFSCON_SERVER_HOST oder legt Serverprofile an (SAMFSCON_SERVERS_FILE) — oder erlaubt freie Eingabe mit SAMFSCON_ALLOW_CUSTOM_SERVERS=1.',
   'login.realm': 'Kerberos-Realm',
   'login.realmHelp': 'Nur nötig, wenn der Server ihn nicht selbst nennt.',
+  'login.realmUnverified':
+    'Diesen Realm hat der Server ungeprüft selbst genannt. Er bestimmt, wohin die Anmeldung geht – bitte prüfen. Dauerhaft: Realm im Serverprofil oder in SAMFSCON_TRUSTED_REALMS eintragen.',
 
   'login.mode': 'Art des Servers',
   'login.mode.ad_member': 'Domänenmitglied (Kerberos)',
@@ -834,6 +836,9 @@ export const de = {
   'error.mode_undecided': 'SAMFSCON konnte nicht erkennen, ob dieser Server Domänenmitglied ist.',
   'error.mode_undecided.hint':
     'Der Server hat keine unauthentifizierte Anfrage beantwortet — meist „restrict anonymous“. Bitte im Anmeldeformular „Domänenmitglied“ oder „Eigenständig“ wählen.',
+  'error.realm_unconfirmed': 'Der Server nennt einen Kerberos-Realm, den diese Installation nicht kennt.',
+  'error.realm_unconfirmed.hint':
+    'Der Realm stammt aus einer Abfrage ohne Anmeldung und bestimmt, wohin die Anmeldung geht. Im Anmeldeformular eintragen und damit bestätigen, oder einmal festlegen: im Serverprofil, in SAMFSCON_REALM oder in SAMFSCON_TRUSTED_REALMS.',
   'error.missing_realm': 'Für diesen Server ist kein Kerberos-Realm bekannt.',
   'error.missing_realm.hint': 'Den Realm eintragen oder sich als benutzer@REALM anmelden.',
   'error.no_realm': 'Der Fileserver hat keinen Kerberos-Realm genannt.',
@@ -966,6 +971,8 @@ export const en: Record<MessageKey, string> = {
     'No server is configured here, and typing an address is switched off. The operator sets SAMFSCON_SERVER_HOST or adds server profiles (SAMFSCON_SERVERS_FILE) — or allows free entry with SAMFSCON_ALLOW_CUSTOM_SERVERS=1.',
   'login.realm': 'Kerberos realm',
   'login.realmHelp': 'Only needed when the server will not name it itself.',
+  'login.realmUnverified':
+    'The server named this realm itself, unverified. It decides where the sign-in is sent – please check it. For good: put the realm in the server profile or in SAMFSCON_TRUSTED_REALMS.',
 
   'login.mode': 'Kind of server',
   'login.mode.ad_member': 'Domain member (Kerberos)',
@@ -1728,6 +1735,9 @@ export const en: Record<MessageKey, string> = {
   'error.mode_undecided': 'SAMFSCON could not tell whether this server is a domain member.',
   'error.mode_undecided.hint':
     'The server answered no unauthenticated query — usually ‘restrict anonymous’. Choose ‘domain member’ or ‘standalone’ in the sign-in form.',
+  'error.realm_unconfirmed': 'The server names a Kerberos realm this installation does not know.',
+  'error.realm_unconfirmed.hint':
+    'The realm came from an unauthenticated query, and it decides where the sign-in is sent. Enter it in the sign-in form to confirm it, or name it once: in the server profile, in SAMFSCON_REALM or in SAMFSCON_TRUSTED_REALMS.',
   'error.missing_realm': 'No Kerberos realm is known for this server.',
   'error.missing_realm.hint': 'Enter the realm, or sign in as user@REALM.',
   'error.no_realm': 'The file server named no Kerberos realm.',

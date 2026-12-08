@@ -250,6 +250,15 @@ Domänenmitglied — den Kerberos-Realm. Dieser Schritt ist nötig, weil Kerbero
 `cifs/fs1.example.lan@EXAMPLE.LAN` ausstellt und eine nackte Adresse weder einen Principal noch
 einen Realm ergibt.
 
+**Was der Server über sich selbst sagt, wird nicht einfach geglaubt.** Die Abfrage läuft ohne
+Anmeldung und unsigniert, die Antwort kann also von jemand anderem stammen. Ein Server, der mit
+Namen konfiguriert ist, wird unter diesem Namen angesprochen, gleich welchen Namen er meldet. Ein
+gemeldeter Realm wird nur übernommen, wenn die Installation ihn schon nennt — `SAMFSCON_REALM`, der
+`realm` eines Profils oder `SAMFSCON_TRUSTED_REALMS` — und steht sonst als ungeprüft markiert im
+Formular, zum Bestätigen. Bei einem Server, der mit Adresse konfiguriert ist, wird der gemeldete
+Name weiter benutzt, weil es keinen anderen gibt: Server mit Namen eintragen und jedem Profil
+seinen Realm geben.
+
 **Ein Server, der nichts beantwortet, wird nicht geraten.** `restrict anonymous = 2` ist verbreitet;
 das Formular fragt dann, um welche Art von Server es sich handelt, statt die Wahl zu treffen — mit
 Begründung, damit die Antwort informiert ist. Auf „eigenständig“ zu raten hieße bei einem

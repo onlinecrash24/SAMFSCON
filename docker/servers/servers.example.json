@@ -16,6 +16,7 @@
   {
     "id": "fs2",
     "label": "File server, branch office",
-    "host": "fs2.example.lan"
+    "host": "fs2.example.lan",
+    "realm": "EXAMPLE.LAN"
   }
 ]

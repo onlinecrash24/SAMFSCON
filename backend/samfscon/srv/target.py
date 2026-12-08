@@ -152,7 +152,9 @@ class ServerTarget:
 
     @property
     def display_name(self) -> str:
-        return self.label or self.server_fqdn or self.host
+        # The name the connection is made to — not the one the server reported
+        # about itself where the two can differ.
+        return self.label or self.kerberos_host
 
     @property
     def kerberos_host(self) -> str:
@@ -164,14 +166,29 @@ class ServerTarget:
         complaint. This is the same trap SAMADCON hits on the LDAP side, for
         the same reason.
 
-        Three sources, in descending order of trust:
+        A name that was configured or typed is the name used, and nothing the
+        server says replaces it. What the server reports about itself comes
+        from an unauthenticated, unsigned exchange: a taken-over server, or
+        anybody on the path to it, can answer with the name of another machine
+        in the domain. That answer used to win, so the session was built to the
+        other machine while the interface showed the profile somebody picked —
+        and the share they then deleted was on a server they never chose.
+
+        Only for an address is there nothing to keep, and then, in descending
+        order of trust:
 
         1. the name the server reported (or that reverse DNS supplied),
         2. its NetBIOS name in its realm — and the realm may well come from the
            administrator rather than from the probe, which is exactly the case
            on a server that answers srvsvc and refuses the LSA policy query,
-        3. whatever was typed, which is only usable if it is already a name.
+        3. the address itself, which Kerberos cannot use and the caller refuses.
+
+        For an address the reported name is therefore still trusted, because
+        there is no other source. An installation that wants the target pinned
+        names its server by name.
         """
+        if not _is_address(self.host):
+            return self.host
         if self.server_fqdn:
             return self.server_fqdn
         if self.netbios_name and self.realm and _is_address(self.host):

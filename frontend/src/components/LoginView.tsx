@@ -119,7 +119,12 @@ export function LoginView() {
       // A server that answered clears any override: what it said is better
       // than what somebody guessed a minute ago against a different address.
       if (result.decided) setMode('')
-      if (result.realm) setRealm(result.realm)
+      // A settled realm is the backend's business and nothing is sent. An
+      // unsettled one is offered in the field, where it can be read before it
+      // is used: it came from an unauthenticated answer, and it decides which
+      // KDC the password-derived request goes to.
+      if (result.realm_settled) setRealm('')
+      else if (result.realm) setRealm(result.realm)
     } catch (cause) {
       setProbe(null)
       setProbeError(cause)
@@ -312,8 +317,11 @@ export function LoginView() {
           <Banner message={t('login.standaloneWarning')} tone="warning" />
         )}
 
-        {effectiveMode === 'ad_member' && !probe?.realm && (
-          <Field label={t('login.realm')} hint={t('login.realmHelp')}>
+        {effectiveMode === 'ad_member' && !probe?.realm_settled && (
+          <Field
+            label={t('login.realm')}
+            hint={probe?.realm ? t('login.realmUnverified') : t('login.realmHelp')}
+          >
             <input
               type="text"
               value={realm}

@@ -59,6 +59,13 @@ services:
       # The realm's domain controllers, comma-separated. Empty means DNS SRV.
       # These are the KDCs — not the file server, which is never one.
       SAMFSCON_KDC_HOSTS: ""
+      # Further realms a server may name for itself and be believed, comma-
+      # separated. SAMFSCON_REALM and the realms in the profile file count
+      # already. A server that names any other realm is not followed: the
+      # sign-in form shows that realm for somebody to confirm, because the
+      # query it came from is unauthenticated and the realm decides which KDC
+      # the sign-in is sent to.
+      SAMFSCON_TRUSTED_REALMS: ""
 
       # --- Pre-configured servers (optional) ------------------------------
       # A JSON file listing servers to offer in the sign-in form; see

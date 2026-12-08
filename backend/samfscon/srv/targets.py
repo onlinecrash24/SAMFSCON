@@ -86,6 +86,22 @@ def describe_profiles(settings: Settings) -> dict[str, Any]:
     }
 
 
+def known_realms(settings: Settings) -> frozenset[str]:
+    """The realms this installation has named, by any of the three ways it can.
+
+    The configured realm, the realm of every profile, and
+    SAMFSCON_TRUSTED_REALMS. These are the only realms an unauthenticated probe
+    is allowed to fill in on its own.
+    """
+    names = [settings.realm, *settings.trusted_realms]
+    names.extend(profile.realm or "" for profile in list_profiles(settings))
+    return frozenset(name.strip().upper() for name in names if name and name.strip())
+
+
+def realm_is_known(settings: Settings, realm: str | None) -> bool:
+    return bool(realm) and realm.strip().upper() in known_realms(settings)
+
+
 def resolve_target(
     settings: Settings,
     *,
@@ -203,9 +219,37 @@ def _enrich(settings: Settings, target: ServerTarget, *, required: bool) -> Serv
 
     # What the administrator or the profile already decided stays decided; the
     # probe only fills gaps.
+    mode = target.mode if target.decided else found.mode
+
+    # The realm is the one gap the probe may not fill on its own word. It
+    # decides which KDC is asked for a ticket, and that request carries
+    # pre-authentication derived from the administrator's password — material
+    # to guess the password against, offline, for whoever receives it. The
+    # probe is anonymous and unsigned: a taken-over server, or anyone on the
+    # path to it, can answer with a realm of their own. So what it says is
+    # believed only when this installation already named that realm somewhere,
+    # and otherwise has to come back in the request — typed, or confirmed in
+    # the form, by somebody who has seen it.
+    realm = target.realm
+    if not realm and found.realm:
+        if realm_is_known(settings, found.realm):
+            realm = found.realm
+        elif mode == MODE_AD_MEMBER:
+            raise InvalidRequest(
+                "The server names a Kerberos realm this installation does not know.",
+                code="realm_unconfirmed",
+                hint=(
+                    "The realm came from an unauthenticated query, and it decides "
+                    "where the sign-in is sent. Confirm it by entering it in the "
+                    "sign-in form, or name it once in the server profile, in "
+                    "SAMFSCON_REALM or in SAMFSCON_TRUSTED_REALMS."
+                ),
+                context={"host": target.host, "realm": found.realm},
+            )
+
     return target.with_discovery(
-        mode=target.mode if target.decided else found.mode,
-        realm=target.realm or found.realm,
+        mode=mode,
+        realm=realm,
         workgroup=target.workgroup or found.workgroup,
         netbios_name=found.netbios_name,
         server_fqdn=found.server_fqdn,
