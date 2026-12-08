@@ -14,13 +14,56 @@ from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
 from samfscon.auth.deps import client_ip
-from samfscon.config import get_settings
+from samfscon.config import Settings, get_settings
 from samfscon.core.errors import InvalidRequest
 from samfscon.core.ratelimit import probe_limiter
 from samfscon.schemas.requests import ProbeRequest
 from samfscon.srv import discovery, targets
 
 router = APIRouter(prefix="/servers", tags=["servers"])
+
+# What the sign-in form sends for "the default server". Not a profile, so it is
+# not looked up as one.
+DEFAULT_PROFILE_ID = "__default__"
+
+
+def _host_to_probe(settings: Settings, payload: ProbeRequest) -> str:
+    """The one host this request may make the container connect to.
+
+    A profile id *names* the host; it is not a pass that lets the request name
+    another. The earlier check asked only whether an id had been sent and then
+    took the address from the body anyway, so with free addresses switched off
+    any id from GET /servers still bought a probe of any host. An address in
+    the body is read in exactly one case: no profile was named, and the
+    installation allows typed addresses.
+    """
+    if payload.profile_id == DEFAULT_PROFILE_ID:
+        default = settings.default_target
+        if default is None:
+            raise InvalidRequest(
+                "This installation has no default server.",
+                code="no_target",
+            )
+        return default.host
+
+    if payload.profile_id:
+        profile = targets.find_profile(settings, payload.profile_id)
+        if not profile.host:
+            raise InvalidRequest(
+                "The server profile names no host.",
+                code="incomplete_server_profile",
+                context={"profile_id": payload.profile_id},
+            )
+        return profile.host
+
+    if not settings.allow_custom_servers:
+        raise InvalidRequest(
+            "This installation only allows the configured servers.",
+            code="custom_servers_disabled",
+        )
+    if not payload.host:
+        raise InvalidRequest("No server address was given.", code="missing_server")
+    return payload.host
 
 
 @router.get("")
@@ -44,21 +87,9 @@ async def probe_server(payload: ProbeRequest, request: Request) -> dict[str, Any
     prompt somebody answers by coin flip.
     """
     settings = get_settings()
-    if not settings.allow_custom_servers and not payload.profile_id:
-        raise InvalidRequest(
-            "This installation only allows the configured servers.",
-            code="custom_servers_disabled",
-        )
+    host = _host_to_probe(settings, payload)
 
     probe_limiter.check(client_ip(request) or "unknown")
-
-    host = payload.host
-    if payload.profile_id:
-        profile = targets.find_profile(settings, payload.profile_id)
-        host = host or profile.host
-
-    if not host:
-        raise InvalidRequest("No server address was given.", code="missing_server")
 
     found = await run_in_threadpool(discovery.probe, discovery.normalise_host(host), settings)
 
