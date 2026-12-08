@@ -419,3 +419,46 @@ def test_the_description_carries_what_the_editor_needs_to_keep_an_entry() -> Non
     assert described["raw"] == "OD;;FA;;;WD"
     assert described["type"] == "OD"
     assert described["understood"] is False
+
+
+# ---------------------------------------------------------------------------
+# Brackets and section markers that are text
+# ---------------------------------------------------------------------------
+
+
+def test_a_bracket_inside_a_string_is_text() -> None:
+    """Counted as structure, the opening one kept the depth above zero to the
+    end: this entry and every one after it vanished, and the next save wrote
+    the descriptor back without them."""
+    parsed = acl.parse('O:BAG:BAD:(XA;;FA;;;WD;(@User.Title == "a(b"))(A;;FA;;;BA)')
+
+    assert [ace.trustee for ace in parsed.aces] == ["WD", "BA"]
+    assert parsed.aces[0].raw == 'XA;;FA;;;WD;(@User.Title == "a(b")'
+
+
+def test_a_closing_bracket_inside_a_string_does_not_end_the_entry() -> None:
+    sddl = 'O:BAG:BAD:(XA;;FA;;;WD;(@User.Title == "a)b"))(A;;FR;;;AU)'
+    parsed = acl.parse(sddl)
+
+    assert parsed.aces[0].raw == 'XA;;FA;;;WD;(@User.Title == "a)b")'
+    assert acl.build(parsed) == sddl
+
+
+def test_a_sacl_marker_inside_a_string_does_not_end_the_dacl() -> None:
+    parsed = acl.parse('O:BAG:BAD:(XA;;FA;;;WD;(@User.Dept == "S:x"))(A;;FA;;;BA)S:(AU;SA;FA;;;WD)')
+    assert [ace.trustee for ace in parsed.aces] == ["WD", "BA"]
+
+
+@pytest.mark.parametrize(
+    "sddl",
+    [
+        "O:BAG:BAD:(A;;FA;;;BA)(A;;FR;;;AU",
+        'O:BAG:BAD:(XA;;FA;;;WD;(@User.Title == "a))(A;;FA;;;BA)',
+        "O:BAG:BAD:(A;;FA;;;BA))(A;;FR;;;AU)",
+    ],
+)
+def test_a_descriptor_that_does_not_balance_is_refused_not_shortened(sddl: str) -> None:
+    """Returned short, it would be displayed as complete and saved as such."""
+    with pytest.raises(InvalidRequest) as caught:
+        acl.parse(sddl)
+    assert caught.value.code == "sddl_unbalanced"

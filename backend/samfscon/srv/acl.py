@@ -237,21 +237,63 @@ class SecurityDescriptor:
 # the display and gone from the descriptor the editor wrote back.
 
 
-def _split_aces(body: str) -> list[str]:
-    """The top-level bracketed entries of a DACL body, without their brackets."""
+#
+# And a condition can hold a string, and a string can hold a bracket:
+# (XA;;FA;;;WD;(@User.Title == "a(b")). Brackets inside quotes are text. Counted
+# as structure, an opening one left the depth above zero for the rest of the
+# descriptor — that entry and every one after it gone, silently, and gone from
+# what was written back. So quotes are skipped, and a descriptor that does not
+# come out balanced is refused rather than returned short: an editor that
+# cannot read a descriptor must not be able to save one.
+
+
+def _scan_dacl(text: str) -> tuple[list[str], int]:
+    """The top-level entries of a DACL, and where the DACL ends in *text*.
+
+    It ends at a SACL marker — ``S:`` outside every bracket and every string —
+    or at the end. The same two letters inside a condition's string are text.
+    """
     entries: list[str] = []
     depth = 0
     start = 0
-    for index, char in enumerate(body):
+    quoted = False
+    end = len(text)
+    for index, char in enumerate(text):
+        if char == '"':
+            quoted = not quoted
+            continue
+        if quoted:
+            continue
         if char == "(":
             if depth == 0:
                 start = index + 1
             depth += 1
-        elif char == ")" and depth:
+        elif char == ")":
+            if depth == 0:
+                raise _unreadable(text)
             depth -= 1
             if depth == 0:
-                entries.append(body[start:index])
-    return entries
+                entries.append(text[start:index])
+        elif depth == 0 and text.startswith("S:", index):
+            end = index
+            break
+    if depth or quoted:
+        raise _unreadable(text)
+    return entries, end
+
+
+def _unreadable(text: str) -> InvalidRequest:
+    return InvalidRequest(
+        "The security descriptor's entries could not be told apart.",
+        code="sddl_unbalanced",
+        hint=(
+            "A bracket or a quotation mark in it is not closed. It is shown "
+            "nowhere and cannot be edited here, because saving would write "
+            "back only the part that was understood. Use smbcacls or the "
+            "Windows security dialog for this object."
+        ),
+        context={"sddl": text},
+    )
 
 
 # The owner and group fields run until the next section marker, and there is no
@@ -604,11 +646,8 @@ def _split_dacl(sddl: str) -> tuple[str, list[str], str]:
     prefix = sddl[:cursor]
 
     rest = sddl[cursor:]
-    sacl = rest.find("S:")
-    body = rest[:sacl] if sacl >= 0 else rest
-    suffix = rest[sacl:] if sacl >= 0 else ""
-
-    return prefix, _split_aces(body), suffix
+    entries, end = _scan_dacl(rest)
+    return prefix, entries, rest[end:]
 
 
 # ---------------------------------------------------------------------------

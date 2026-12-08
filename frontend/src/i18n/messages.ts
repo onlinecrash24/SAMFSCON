@@ -226,6 +226,9 @@ export const de = {
   'error.option_runs_commands.hint':
     'In der Konfiguration des Servers selbst setzen, an dessen Shell. SAMFSCON entfernt eine solche Option, schreibt aber keine.',
   'error.invalid_share_name': 'Das ist nicht der Name einer Freigabe, die hier verwaltet werden kann.',
+  'error.sddl_unbalanced': 'Die Einträge dieser Berechtigung lassen sich nicht auseinanderhalten.',
+  'error.sddl_unbalanced.hint':
+    'Eine Klammer oder ein Anführungszeichen darin ist nicht geschlossen. Sie wird hier weder angezeigt noch bearbeitet, weil ein Speichern nur den verstandenen Teil zurückschriebe. Für dieses Objekt smbcacls oder den Windows-Sicherheitsdialog verwenden.',
   'error.administrative_share': 'Diese Freigabe gehört dem Server selbst.',
   'error.administrative_share.hint':
     'IPC$, ADMIN$ und print$ verwaltet Samba, nicht eine Konsole.',
@@ -1141,6 +1144,9 @@ export const en: Record<MessageKey, string> = {
   'error.option_runs_commands.hint':
     'Set it in the server’s own configuration, at its shell. SAMFSCON will remove such an option, and will not write one.',
   'error.invalid_share_name': 'This is not the name of a share that can be managed here.',
+  'error.sddl_unbalanced': 'The entries of this security descriptor could not be told apart.',
+  'error.sddl_unbalanced.hint':
+    'A bracket or a quotation mark in it is not closed. It is neither shown nor edited here, because saving would write back only the part that was understood. Use smbcacls or the Windows security dialog for this object.',
   'error.administrative_share': 'This share belongs to the server itself.',
   'error.administrative_share.hint':
     'IPC$, ADMIN$ and print$ are managed by Samba, not by a console.',
