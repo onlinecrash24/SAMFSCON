@@ -51,6 +51,16 @@ Read this before deciding whether something is a vulnerability.
   not instruction.** A share path, a realm, a server name or an ACL entry
   must not steer the administrator's rights somewhere else, and must not end
   up in a generated configuration file. A value that does is a finding.
+- **What a server says before anyone has signed in is not believed on its
+  own.** The sign-in form asks the server what it is, unauthenticated and
+  unsigned. A server configured by name is connected to under that name,
+  whatever it reports; a realm it reports is used only if the installation
+  already names it (`SAMFSCON_REALM`, a profile, `SAMFSCON_TRUSTED_REALMS`)
+  and is otherwise shown, marked as unverified, for the administrator to
+  confirm.
+- **Options that make the server run a command are never written** —
+  `root preexec`, `preexec`, `magic script`, `admin users` and their kin.
+  SAMFSCON removes one on request and reports one it finds.
 - **Transport.** SMB3 as the floor, signing enforced; `SAMFSCON_SMB_ENCRYPT=1`
   turns on encryption. `smb.conf` is only ever written through the registry
   (winreg), never through a shell on the server.
@@ -58,7 +68,9 @@ Read this before deciding whether something is a vulnerability.
   dropped and `no-new-privileges`; nginx terminates TLS in front of uvicorn
   and sends the security headers with every page, not only with the API.
 - **Every write is in the audit log**: who, what, which share or path, and
-  from which address. Password routes log the fact, never the value.
+  from which address — with the change itself: the options of a new share,
+  the descriptor before and after, the members added to a group. Password
+  routes log the fact, never the value.
 - **No telemetry, no phone-home, no auto-update.** SAMFSCON makes no outbound
   HTTP requests.
 
@@ -94,8 +106,29 @@ Read this before deciding whether something is a vulnerability.
 
 - **The supply chain is pinned by version, not by digest.** GitHub Actions
   are referenced by major tag and the base images by tag; Python packages
-  are installed from a hashed lock file and npm packages through
-  `package-lock.json`.
+  and the build backend are installed from hashed lock files and npm
+  packages through `package-lock.json`. The linters in CI and the test
+  runner in the test image are not pinned; neither reaches the shipped image.
+- **A server configured by address is connected to under the name it
+  reports.** Kerberos needs a name and an address has none, so there is no
+  other source. Kerberos still proves that the machine answering is the one
+  that name belongs to; what it cannot prove is that it is the machine the
+  address was meant to be. Configure servers by name, and give every profile
+  its realm.
+- **Share options are held to a deny list, not to the catalogue.** An option
+  SAMFSCON does not know is written as sent unless it is one that runs
+  commands, so that a configuration it did not write can still be preserved.
+- **A locked, disabled or expired account is told so at sign-in.** An unknown
+  account and a wrong password get one answer; these states get their own,
+  because somebody who is locked out needs to know, and the KDC tells anyone
+  who can reach it the same.
+- **Sign-in attempts are limited per address and per account, not in
+  total.** Enough addresses at once can occupy every worker until their
+  attempts are answered; each of them is throttled, the sum is not.
+- **Logout takes no CSRF token.** The cookie is `SameSite=Strict`, and a
+  forged logout signs somebody out.
+- **`style-src` allows inline styles.** Scripts are not: `script-src` is
+  `'self'` alone.
 - **The HTTP API is internal.** It follows the console and is neither
   documented nor stable.
 
@@ -112,3 +145,11 @@ re-measured after the fix. The reviews are listed at
   supply chain, and what answers before sign-in. Three findings and six
   smaller ones; all were fixed on the development branch on 7 November 2026
   and shipped in 0.3.0.
+- **December 2026** -- follow-up review by the same party of release 0.3.0
+  (commit `2c2d3dc`): the whole backend, the container and its build, and
+  the front end's client, sign-in and permission editor. It confirmed the
+  November findings as fixed and reported no critical and no high finding;
+  two medium, seven low and three notes. They were fixed on the development
+  branch on 8 December 2026, one commit per finding, and ship in the release
+  after 0.3.0; what was accepted instead of changed is listed above. The
+  re-measurement follows that release.
