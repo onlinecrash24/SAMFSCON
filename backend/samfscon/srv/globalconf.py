@@ -961,13 +961,14 @@ def validate(
                 context={"option": option.name, "reason": reason},
             )
 
-        # Clearing is always allowed: removing a value this console wrote can
-        # only ever restore whatever the text smb.conf or Samba's default says,
-        # which is the state the server was in before.
-        if value is None:
-            checked[option.name] = None
-            continue
-
+        # A risky option is confirmed whichever way it changes — set or
+        # cleared. Clearing used to pass unasked, on the reasoning that it only
+        # restores the state before this console wrote the value. But the value
+        # need not have been written here, and what clearing restores is the
+        # default: `hosts allow` cleared is every host allowed, `server signing
+        # = mandatory` cleared is signing no longer required. That is the same
+        # decision as setting it, in the weaker direction. The interface asked
+        # already; this is the server no longer taking its word for it.
         if safety == RISKY and option.name not in confirm:
             # 409 rather than 400. Nothing about the request is wrong; it is
             # waiting for an answer, and the interface tells the two families
@@ -978,6 +979,11 @@ def validate(
                 code="confirmation_required",
                 context={"option": option.name, "risk": option.risk},
             )
+
+        # Nothing to check in a value that is being removed.
+        if value is None:
+            checked[option.name] = None
+            continue
 
         checked[option.name] = _validate_one(option, value)
 

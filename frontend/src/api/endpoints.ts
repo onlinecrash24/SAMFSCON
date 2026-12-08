@@ -168,7 +168,7 @@ export const api = {
   setSharePermissions: (share: string, sddl: string) =>
     http.put<{ share: string; status: string }>(`/permissions/share?share=${param(share)}`, {
       sddl,
-      apply_to_children: false,
+      protected: false,
     }),
 
   pathPermissions: (share: string, path: string) =>
@@ -179,7 +179,7 @@ export const api = {
   setPathPermissions: (share: string, path: string, sddl: string, protectedDacl: boolean) =>
     http.put<{ share: string; path: string; status: string }>(
       `/permissions/path?share=${param(share)}&path=${param(path)}`,
-      { sddl, apply_to_children: protectedDacl },
+      { sddl, protected: protectedDacl },
     ),
 
   /**

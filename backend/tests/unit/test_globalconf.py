@@ -290,10 +290,26 @@ def test_confirming_one_option_does_not_confirm_another() -> None:
     assert error.context["option"] == "deadtime"
 
 
-def test_clearing_a_risky_option_needs_no_confirmation() -> None:
-    """Removing a value this console wrote can only restore whatever the text
-    smb.conf or Samba's default says — the state the server was in before."""
-    assert g.validate({"wide links": None}, mode=MODE_STANDALONE) == {"wide links": None}
+@pytest.mark.parametrize("name", ["hosts allow", "server signing", "smb encrypt", "wide links"])
+def test_clearing_a_risky_option_is_confirmed_like_setting_it(name: str) -> None:
+    """This test used to assert the opposite, on the reasoning that clearing
+    only restores what was there before this console wrote the value. The value
+    need not have been written here, and what clearing restores is the default:
+    every host allowed, signing no longer required. The same decision as
+    setting it, in the weaker direction."""
+    error = refusal(g.validate, options={name: None}, mode=MODE_STANDALONE)
+    assert error.code == "confirmation_required"
+    assert error.status_code == 409
+    assert error.context["option"] == name
+
+    confirmed = g.validate({name: None}, mode=MODE_STANDALONE, confirm=frozenset({name}))
+    assert confirmed == {name: None}
+
+
+def test_clearing_an_ordinary_option_needs_no_confirmation() -> None:
+    assert g.validate({"server string": None}, mode=MODE_STANDALONE) == {
+        "server string": None
+    }
 
 
 # ===========================================================================

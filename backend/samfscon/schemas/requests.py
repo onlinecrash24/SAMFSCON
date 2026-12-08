@@ -153,10 +153,12 @@ class SecurityDescriptorRequest(BaseModel):
     """
 
     sddl: str = Field(min_length=1, max_length=65536)
-    # Applies to files and directories only, and only where the caller means it:
-    # replacing a tree's permissions is not something to do as a side effect of
-    # editing one directory.
-    apply_to_children: bool = False
+    # Whether the DACL is written as protected: the parent's entries stop
+    # flowing in. Files and directories only. It was called `apply_to_children`,
+    # which is close to the opposite of what it does — nothing here walks the
+    # tree, and the flag cuts inheritance from above rather than pushing
+    # anything down.
+    protected: bool = False
 
 
 class CloseFileRequest(BaseModel):

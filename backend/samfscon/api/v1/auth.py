@@ -195,6 +195,14 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
         raise _outward(exc) from None
 
     throttle.record_success(principal.username, address)
+
+    # A browser that signs in again is replacing its session, not adding one.
+    # The cookie is about to be overwritten, and the session it named would
+    # otherwise live on until it idled out — with its ticket, or its password,
+    # and nobody holding the cookie that could end it.
+    previous = request.cookies.get(settings.cookie_name)
+    if previous and previous != session_id:
+        store.drop(previous, reason="replaced")
     audit.record(
         action="auth.login",
         actor=principal.full,

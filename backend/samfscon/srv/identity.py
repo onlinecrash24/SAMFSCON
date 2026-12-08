@@ -528,8 +528,17 @@ def _policy_handle(conn: ServerConnection, access: int) -> Any:
 
     Cached on the connection: opening one is a round trip, and the permission
     editor resolves names on nearly every keystroke.
+
+    Per access mask. A single cached handle was whichever one happened to be
+    opened first, and a handle opened to view the policy cannot look names up:
+    if the domain SID was asked for before the first name, every lookup after
+    it went out on a handle without the right to make it.
     """
-    cached = getattr(conn, "_lsa_policy", None)
+    handles = getattr(conn, "_lsa_policies", None)
+    if handles is None:
+        handles = {}
+        conn._lsa_policies = handles  # the cache belongs to the connection
+    cached = handles.get(access)
     if cached is not None:
         return cached
 
@@ -543,7 +552,7 @@ def _policy_handle(conn: ServerConnection, access: int) -> Any:
         lambda: pipe.OpenPolicy2(None, attr, access),
         lambda: pipe.OpenPolicy(None, attr, access),
     )
-    conn._lsa_policy = handle  # the cache belongs to the connection
+    handles[access] = handle
     return handle
 
 

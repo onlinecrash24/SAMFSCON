@@ -380,3 +380,45 @@ def test_a_read_only_registry_does_refuse_it(monkeypatch) -> None:
     with pytest.raises(PermissionDenied) as caught:
         diagnostics.require_share_management(caps)
     assert caught.value.code == "registry_not_writable"
+
+
+# ---------------------------------------------------------------------------
+# The policy handle is opened for what it is about to be used for
+# ---------------------------------------------------------------------------
+
+
+def test_a_policy_handle_is_cached_per_access_mask(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One cached handle was whichever was opened first. Opened to view the
+    policy, it was then handed to the name lookups, which need more."""
+    import sys
+    import types
+
+    from samfscon.srv import identity
+
+    lsa = types.SimpleNamespace(
+        ObjectAttribute=lambda: types.SimpleNamespace(sec_qos=None), QosInfo=lambda: object()
+    )
+    samba = types.ModuleType("samba")
+    dcerpc = types.ModuleType("samba.dcerpc")
+    dcerpc.lsa = lsa
+    samba.dcerpc = dcerpc
+    monkeypatch.setitem(sys.modules, "samba", samba)
+    monkeypatch.setitem(sys.modules, "samba.dcerpc", dcerpc)
+    monkeypatch.setitem(sys.modules, "samba.dcerpc.lsa", lsa)
+
+    opened: list[int] = []
+
+    class Pipe:
+        def OpenPolicy2(self, _system, _attr, access):  # noqa: N802 — the RPC's name
+            opened.append(access)
+            return f"handle-{access:#x}"
+
+    conn = types.SimpleNamespace(lsa=Pipe())
+
+    view = identity._policy_handle(conn, 0x1)
+    lookup = identity._policy_handle(conn, 0x800)
+
+    assert view != lookup
+    assert identity._policy_handle(conn, 0x1) == view
+    assert identity._policy_handle(conn, 0x800) == lookup
+    assert opened == [0x1, 0x800], "each mask opened once, and no more"

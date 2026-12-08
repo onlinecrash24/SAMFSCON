@@ -311,3 +311,53 @@ def test_parallel_attempts_do_not_all_reach_the_kdc(
     assert len(reached) == limit, f"{len(reached)} attempts reached the KDC"
     assert statuses.count(401) == limit
     assert statuses.count(429) == 20 - limit
+
+
+# ---------------------------------------------------------------------------
+# Signing in again from the same browser
+# ---------------------------------------------------------------------------
+
+
+def test_signing_in_again_ends_the_session_the_cookie_named(
+    kerberos_refuses, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The cookie is overwritten, so nothing could end the old session any
+    more — it kept its ticket until it idled out."""
+    from samfscon.api.v1 import auth as auth_route
+    from samfscon.auth import kerberos
+    from samfscon.auth.session import get_store
+    from samfscon.config import get_settings
+
+    arrange, _recorded = kerberos_refuses
+    arrange("unused")
+    monkeypatch.setenv("SAMFSCON_CCACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("SAMFSCON_COOKIE_SECURE", "0")
+    get_settings.cache_clear()
+    monkeypatch.setattr(kerberos, "acquire_ticket", lambda *_a, **_k: None)
+    monkeypatch.setattr(kerberos, "ticket_expiry", lambda _ccache: None)
+
+    async def connected(_worker, _session, _call, **_kwargs):
+        return {"server": {}, "connection": {"auth": "kerberos", "encrypted": True}}
+
+    monkeypatch.setattr(auth_route, "srv_read", connected)
+    reset_auth_state()
+    cookie = get_settings().cookie_name
+
+    try:
+        with TestClient(app) as client:
+            first = sign_in(client)
+            assert first.status_code == 200, first.text
+            first_id = client.cookies.get(cookie)
+            assert get_store().get(first_id) is not None
+
+            second = sign_in(client)
+            assert second.status_code == 200, second.text
+            second_id = client.cookies.get(cookie)
+
+            assert second_id != first_id
+            assert get_store().get(second_id) is not None
+            with pytest.raises(Exception) as gone:
+                get_store().get(first_id)
+            assert type(gone.value).__name__ == "SessionExpired"
+    finally:
+        reset_auth_state()

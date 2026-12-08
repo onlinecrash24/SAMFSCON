@@ -390,7 +390,7 @@ def test_the_same_token_answers_a_deny_list_too(server) -> None:
 
 def test_clearing_the_list_is_never_a_lockout(server) -> None:
     """An empty hosts allow admits everyone, this console included."""
-    g.write(object(), {"hosts allow": None})
+    g.write(object(), {"hosts allow": None}, confirm=frozenset({"hosts allow"}))
     assert server["written"] == {"hosts allow": None}
 
 

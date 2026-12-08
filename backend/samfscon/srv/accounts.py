@@ -49,6 +49,9 @@ MAXIMUM_ALLOWED = 0x02000000
 # deletion: removing the guest account or the built-in administrator is not a
 # thing a console should make one click away.
 PROTECTED_ACCOUNTS = frozenset({"root", "nobody", "guest", "administrator"})
+# And by number, because an account can be renamed and stays what it is: 500 is
+# the built-in administrator and 501 the guest, whatever they are called.
+PROTECTED_RIDS = frozenset({500, 501})
 
 
 @dataclass
@@ -76,7 +79,7 @@ class Account:
 
     @property
     def protected(self) -> bool:
-        return self.name.lower() in PROTECTED_ACCOUNTS
+        return self.name.lower() in PROTECTED_ACCOUNTS or self.rid in PROTECTED_RIDS
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -392,6 +395,13 @@ def delete_user(conn: ServerConnection, name: str) -> None:
 
     with _Domain(conn) as domain:
         rid = domain.rid_of(name)
+        if rid in PROTECTED_RIDS:
+            raise InvalidRequest(
+                "This account belongs to the server itself.",
+                code="protected_account",
+                hint="Disable it instead if it should not be usable.",
+                context={"name": name, "rid": rid},
+            )
         user = _open_user(domain, rid)
         try:
             _attempt(lambda: domain.pipe.DeleteUser(user))

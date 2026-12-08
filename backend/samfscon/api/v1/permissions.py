@@ -118,7 +118,7 @@ async def set_path_permissions(
 ) -> dict[str, Any]:
     """Replace the descriptor of one path.
 
-    ``apply_to_children`` is not a loop over the tree, and the difference
+    ``protected`` is not a loop over the tree, and the difference
     matters. Setting the DACL as *protected* stops the parent's entries flowing
     in; letting the inheritance flags do their work is what propagates a change
     downwards, and the server does that itself. A console that walked the tree
@@ -130,7 +130,7 @@ async def set_path_permissions(
         relative = files.normalise(path)
         before = acl.read_path_sddl(conn, share, relative)
         acl.write_path_sddl(
-            conn, share, relative, payload.sddl, protected=payload.apply_to_children or None
+            conn, share, relative, payload.sddl, protected=payload.protected or None
         )
         return {"old": before, "new": payload.sddl}
 
