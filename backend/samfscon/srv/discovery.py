@@ -34,6 +34,7 @@ from typing import Any
 
 from samfscon.config import MODE_AD_MEMBER, MODE_AUTO, MODE_STANDALONE, Settings
 from samfscon.core.errors import InvalidRequest, UpstreamUnavailable, translate
+from samfscon.srv.target import is_host
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +140,10 @@ def normalise_host(value: str) -> str:
         text = text.split(":", 1)[0]
 
     text = text.strip().rstrip(".")
-    if not text:
+    # What is left has to be a host. It goes into a binding string and into
+    # log lines, and a bracket, a comma or a line break is syntax in one of
+    # them.
+    if not is_host(text):
         raise InvalidRequest(
             "The server address contains nothing usable.",
             code="invalid_server",

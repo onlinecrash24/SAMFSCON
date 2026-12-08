@@ -30,7 +30,7 @@ from samfscon.config import (
 )
 from samfscon.core.errors import InvalidRequest, NotFound
 from samfscon.srv import discovery
-from samfscon.srv.target import ServerTarget
+from samfscon.srv.target import ServerTarget, is_host, is_netbios_name
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +192,14 @@ def _from_default(settings: Settings, *, mode: str | None, realm: str | None) ->
 
     target = default
     if mode or realm:
-        target = target.with_discovery(mode=_pick_mode(mode, target.mode), realm=realm)
+        # The configured realm wins, for the reason the profile's does: the
+        # request may supply one where the installation named none, and may not
+        # replace one it did name. `with_discovery` on its own prefers its
+        # argument, which is how a realm in the request body used to override
+        # SAMFSCON_REALM.
+        target = target.with_discovery(
+            mode=_pick_mode(mode, target.mode), realm=default.realm or realm
+        )
     # Probed for the same reason as everything else: the configured host may be
     # an IP address, and Kerberos needs the name behind it.
     return _enrich(settings, target, required=not target.decided)
@@ -250,11 +257,30 @@ def _enrich(settings: Settings, target: ServerTarget, *, required: bool) -> Serv
     return target.with_discovery(
         mode=mode,
         realm=realm,
-        workgroup=target.workgroup or found.workgroup,
-        netbios_name=found.netbios_name,
-        server_fqdn=found.server_fqdn,
+        workgroup=target.workgroup or _usable(found.workgroup, is_netbios_name, "workgroup"),
+        netbios_name=_usable(found.netbios_name, is_netbios_name, "NetBIOS name"),
+        server_fqdn=_usable(found.server_fqdn, _is_reported_name, "server name"),
         os_version=found.os_version,
     )
+
+
+def _is_reported_name(value: str | None) -> bool:
+    return is_host(value) and not discovery.is_address(value or "")
+
+
+def _usable(value: str | None, check: Any, what: str) -> str | None:
+    """A name the server reported, or nothing if it is not shaped like one.
+
+    Dropped rather than refused: these are the server's words, not the
+    caller's, and a sign-in that works without the name should not fail because
+    of it. Where the name was needed, the checks further down say so.
+    """
+    if not value:
+        return None
+    if check(value):
+        return value.strip()
+    logger.warning("ignoring the %s the server reported: %r is not a usable name", what, value)
+    return None
 
 
 def _require_decision(settings: Settings, target: ServerTarget) -> ServerTarget:

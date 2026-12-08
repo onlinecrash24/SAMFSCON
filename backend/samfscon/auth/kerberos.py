@@ -35,7 +35,7 @@ from typing import Any
 
 from samfscon.config import Settings
 from samfscon.core.errors import AuthenticationError, SamfsconError, translate
-from samfscon.srv.target import ServerTarget
+from samfscon.srv.target import ServerTarget, is_account_qualifier
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,14 @@ def parse_principal(raw: str, default_realm: str) -> Principal:
 
     if "@" in value:
         username, _, realm = value.partition("@")
-        realm = realm.upper()
+        # Checked like every other realm. This one goes straight to
+        # `creds.set_realm` and decides which KDC is looked up, and it used to
+        # be the one place a realm arrived with no check on its shape at all.
+        if not is_account_qualifier(realm):
+            raise AuthenticationError(
+                "The part after @ is not a usable realm.", code="invalid_realm"
+            )
+        realm = realm.strip().upper()
     else:
         username, realm = value, default_realm.upper()
 

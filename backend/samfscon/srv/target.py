@@ -45,6 +45,39 @@ _MAX_NAME = 253
 _NETBIOS_RE = re.compile(r"^[A-Za-z0-9!@#$%^()\-'{}.~_]{1,15}$")
 
 
+# A host is where the connection goes, and it is written into the DCE/RPC
+# binding string — ``ncacn_np:<host>[sign,krb5]`` — and into log lines. A
+# bracket or a comma there is binding syntax, a newline a forged log line.
+# Looser than a realm by one character: machines named with an underscore exist
+# and resolve, whatever RFC 1035 says about them.
+_HOST_LABEL = r"[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?"
+_HOST_NAME_RE = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*$")
+
+
+def is_host(value: str | None) -> bool:
+    """Whether *value* can be connected to: a literal address or a host name."""
+    text = (value or "").strip()
+    if not text or len(text) > _MAX_NAME:
+        return False
+    return _is_address(text) or bool(_HOST_NAME_RE.match(text))
+
+
+def is_netbios_name(value: str | None) -> bool:
+    return bool(_NETBIOS_RE.match((value or "").strip()))
+
+
+def is_account_qualifier(value: str | None) -> bool:
+    """Whether *value* can stand behind the ``@`` of an account name.
+
+    A Kerberos realm for a domain member, the server's NetBIOS name for a
+    standalone one — so either shape, and nothing outside both.
+    """
+    text = (value or "").strip()
+    if not text or len(text) > _MAX_NAME:
+        return False
+    return bool(_DNS_NAME_RE.match(text)) or bool(_NETBIOS_RE.match(text))
+
+
 def _checked_name(value: str, *, code: str, field: str, what: str) -> str:
     text = value.strip()
     if not text or len(text) > _MAX_NAME or not _DNS_NAME_RE.match(text):
@@ -101,7 +134,31 @@ class ServerTarget:
                 code="missing_server",
                 hint="Enter a server address, or configure SAMFSCON_SERVER_HOST.",
             )
+        if not is_host(host):
+            raise InvalidRequest(
+                "The server address is neither a host name nor an address.",
+                code="invalid_server",
+                context={"value": self.host},
+            )
         object.__setattr__(self, "host", host)
+
+        # The two names discovery supplies. They are checked like the host
+        # because one of them becomes the host: for an address, the reported
+        # name is what the connection is built on.
+        if self.server_fqdn and not (
+            is_host(self.server_fqdn) and not _is_address(self.server_fqdn)
+        ):
+            raise InvalidRequest(
+                "The server's reported name is not a usable host name.",
+                code="invalid_server",
+                context={"value": self.server_fqdn},
+            )
+        if self.netbios_name and not is_netbios_name(self.netbios_name):
+            raise InvalidRequest(
+                "The server's reported NetBIOS name is not usable.",
+                code="invalid_server",
+                context={"value": self.netbios_name},
+            )
 
         if self.realm:
             checked = _checked_name(

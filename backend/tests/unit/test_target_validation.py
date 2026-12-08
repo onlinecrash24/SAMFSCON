@@ -248,3 +248,153 @@ def test_a_configured_realm_is_registered_at_first_use(
         assert "kdc = 192.0.2.5" in written
     finally:
         krb5conf.reset_krb5_configuration()
+
+
+# ---------------------------------------------------------------------------
+# The names that are not realms: host, reported names, the realm in a user name
+# ---------------------------------------------------------------------------
+
+
+def test_the_configured_realm_of_the_default_server_wins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the profile fix did for profiles, for the default server.
+
+    The request body's realm used to replace SAMFSCON_REALM, so anybody at the
+    sign-in page could have the container look up the KDCs of a realm of their
+    choosing — with typed addresses switched off.
+    """
+    from samfscon.config import Settings
+    from samfscon.srv import targets
+    from samfscon.srv.discovery import ServerProbe
+
+    monkeypatch.setenv("SAMFSCON_SERVER_HOST", "fs1.example.lan")
+    monkeypatch.setenv("SAMFSCON_SERVER_MODE", "ad_member")
+    monkeypatch.setenv("SAMFSCON_REALM", "EXAMPLE.LAN")
+    monkeypatch.setattr(
+        targets.discovery, "probe", lambda host, _s: ServerProbe(host=host, reachable=True)
+    )
+
+    target = targets.resolve_target(Settings(), realm="OTHER.EXAMPLE")
+
+    assert target.realm == "EXAMPLE.LAN"
+
+
+def test_the_request_may_supply_a_realm_the_default_server_lacks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from samfscon.config import Settings
+    from samfscon.srv import targets
+    from samfscon.srv.discovery import ServerProbe
+
+    monkeypatch.setenv("SAMFSCON_SERVER_HOST", "fs1.example.lan")
+    monkeypatch.setenv("SAMFSCON_SERVER_MODE", "ad_member")
+    monkeypatch.setattr(
+        targets.discovery, "probe", lambda host, _s: ServerProbe(host=host, reachable=True)
+    )
+
+    assert targets.resolve_target(Settings(), realm="example.lan").realm == "EXAMPLE.LAN"
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "fs1.example.lan[seal,krb5]",
+        "fs1,print",
+        "fs1 .example.lan",
+        "fs1\nINFO forged line",
+        "fs1\x00",
+        "-fs1",
+        "fs1..example.lan",
+    ],
+)
+def test_a_host_that_is_not_a_host_is_refused(host: str) -> None:
+    """It goes into `ncacn_np:<host>[…]` and into log lines."""
+    from samfscon.srv.target import ServerTarget
+
+    with pytest.raises(InvalidRequest) as caught:
+        ServerTarget(host=host)
+    assert caught.value.code == "invalid_server"
+
+
+@pytest.mark.parametrize(
+    "host", ["fs1", "fs1.example.lan", "file_server.example.lan", "192.168.1.50", "[fe80::1]"]
+)
+def test_hosts_people_really_have_are_accepted(host: str) -> None:
+    from samfscon.srv.target import ServerTarget
+
+    assert ServerTarget(host=host).host == host
+
+
+def test_the_address_field_refuses_binding_syntax() -> None:
+    """The same rule where the typed address is cleaned up, which is also what
+    the probe is handed."""
+    from samfscon.srv import discovery
+
+    with pytest.raises(InvalidRequest):
+        discovery.normalise_host("fs1.example.lan[seal]")
+    with pytest.raises(InvalidRequest):
+        discovery.normalise_host("fs1\r\nx")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"server_fqdn": "other.example.lan[seal]"},
+        {"server_fqdn": "192.0.2.7"},
+        {"netbios_name": "FS1,X"},
+        {"netbios_name": "A" * 16},
+    ],
+)
+def test_a_reported_name_is_checked_in_the_value_object(fields: dict[str, str]) -> None:
+    from samfscon.srv.target import ServerTarget
+
+    with pytest.raises(InvalidRequest):
+        ServerTarget(host="192.168.1.50", **fields)
+
+
+def test_an_unusable_reported_name_is_dropped_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """These are the server's words. A sign-in that works without the name
+    should not fail because the server said something odd."""
+    from samfscon.config import Settings
+    from samfscon.srv import targets
+    from samfscon.srv.discovery import ServerProbe
+
+    monkeypatch.setenv("SAMFSCON_SERVER_HOST", "fs1.example.lan")
+    monkeypatch.setenv("SAMFSCON_SERVER_MODE", "ad_member")
+    monkeypatch.setenv("SAMFSCON_REALM", "EXAMPLE.LAN")
+    monkeypatch.setattr(
+        targets.discovery,
+        "probe",
+        lambda host, _s: ServerProbe(
+            host=host, reachable=True, netbios_name="FS1[x]", server_fqdn="a b.example.lan"
+        ),
+    )
+
+    target = targets.resolve_target(Settings())
+
+    assert target.netbios_name is None
+    assert target.server_fqdn is None
+    assert target.kerberos_host == "fs1.example.lan"
+
+
+@pytest.mark.parametrize("name", ["x@a b[c", "x@EXAMPLE.LAN\nkdc = evil", "x@", "x@a,b"])
+def test_the_realm_in_a_user_name_is_checked(name: str) -> None:
+    from samfscon.auth.kerberos import parse_principal
+    from samfscon.core.errors import AuthenticationError
+
+    with pytest.raises(AuthenticationError) as caught:
+        parse_principal(name, "EXAMPLE.LAN")
+    assert caught.value.code == "invalid_realm"
+
+
+@pytest.mark.parametrize(
+    ("name", "realm"),
+    [("admin@example.lan", "EXAMPLE.LAN"), ("admin@FS1", "FS1"), ("admin", "EXAMPLE.LAN")],
+)
+def test_realms_people_really_type_are_accepted(name: str, realm: str) -> None:
+    from samfscon.auth.kerberos import parse_principal
+
+    assert parse_principal(name, "EXAMPLE.LAN").realm == realm
