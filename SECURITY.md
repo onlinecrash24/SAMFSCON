@@ -187,5 +187,5 @@ re-measured after the fix. The reviews are listed at
   not run: seven of the twelve findings fixed, four fixed in part, the
   collection of small ones mixed, none unfixed; and three new ones from the
   fixes themselves, two low and one note. The remainders and the new ones
-  were worked through on the development branch the same day and ship in the
-  release after 0.3.1. What was accepted instead of changed is listed above.
+  were worked through on the development branch the same day and shipped in
+  0.3.2. What was accepted instead of changed is listed above.
