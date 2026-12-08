@@ -25,6 +25,13 @@ on:
     branches: [DEV, main]
   workflow_dispatch:
 
+# Read-only unless a job says otherwise. Without this line every job runs with
+# whatever the repository's default token permissions are — and the two that
+# only lint and test have no use for more than reading the code. The publish
+# job asks for what it needs itself.
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
@@ -177,7 +184,9 @@ jobs:
       # resolution of the declared ranges — what a build got on that day and on
       # no other.
       - name: Audit the dependencies at the versions the image installs
-        run: pip-audit --strict --disable-pip -r backend/requirements.lock
+        run: |
+          pip-audit --strict --disable-pip -r backend/requirements.lock
+          pip-audit --strict --disable-pip -r backend/build-requirements.lock
 
       # And what the constraints still permit. This is the one nothing else
       # asks: `>=` resolves to the newest release, so a fresh build is never

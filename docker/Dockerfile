@@ -16,8 +16,11 @@ ARG NODE_VERSION=22
 FROM node:${NODE_VERSION}-slim AS frontend
 
 WORKDIR /build
-COPY frontend/package.json frontend/package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+# The lock is required, and `npm ci` installs exactly what it names or fails.
+# This used to fall back to `npm install` when the lock was missing — a build
+# that quietly resolved everything afresh and said nothing about it.
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
 
 # Copied file by file rather than `COPY frontend/ ./`: that form would drop the
 # host's node_modules on top of the ones just installed, and a Windows-built
@@ -85,16 +88,26 @@ WORKDIR /opt/samfscon
 
 # The dependencies come from a lock with a hash for every file, so the image
 # holds exactly what the lock names and what CI audited — not whatever PyPI
-# resolved `>=` to on the day of the build. The project follows without its
-# dependencies; they are all in already. pip is not upgraded first: that would
-# be the one download here nothing checks. And then pip goes — nothing installs
-# anything once the image runs, and an installer left in it is one more
-# package to keep patched.
-COPY backend/pyproject.toml backend/requirements.lock ./
+# resolved `>=` to on the day of the build. pip is not upgraded first: that
+# would be a download nothing checks.
+#
+# The project itself is built by setuptools, and that has a lock of its own.
+# Left to itself pip builds in an isolated environment and fetches whatever
+# pyproject.toml's [build-system] asks for — `setuptools>=68`, `wheel` — fresh
+# from PyPI, unpinned and unhashed, and runs it. That was the one unchecked
+# download left in this file. So the build tools are installed from
+# build-requirements.lock, the project is built without isolation, and
+# `--no-index` makes the point enforceable: that step cannot download anything,
+# so a build tool missing from the lock is a failed build, not a quiet fetch.
+#
+# And then the installers go — pip and the build tools. Nothing installs
+# anything once the image runs, and each is one more package to keep patched.
+COPY backend/pyproject.toml backend/requirements.lock backend/build-requirements.lock ./
 COPY backend/samfscon ./samfscon
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
-    && pip install --no-cache-dir --no-deps . \
-    && pip uninstall -y pip
+    && pip install --no-cache-dir --require-hashes -r build-requirements.lock \
+    && pip install --no-cache-dir --no-index --no-build-isolation --no-deps . \
+    && pip uninstall -y setuptools wheel packaging pip
 
 # The build stops if pip can still be imported, from the venv or the system.
 RUN ! python -c "import pip" 2>/dev/null
