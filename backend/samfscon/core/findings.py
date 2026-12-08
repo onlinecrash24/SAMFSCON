@@ -61,6 +61,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from samfscon.srv import shareconf
+
 SEVERITIES = ("high", "medium", "low", "info")
 
 AREAS = ("management", "transport", "shares", "sessions")
@@ -108,6 +110,7 @@ IDS: tuple[str, ...] = (
     "share_create_mask_world_writable",
     "share_force_user",
     "share_force_user_root",
+    "share_runs_commands",
     "share_hosts_allow_unparsable",
     "share_hosts_deny_without_allow",
     "share_hidden_name_browseable",
@@ -584,6 +587,28 @@ def _share_options(name: str, stored: dict[str, str]) -> list[Finding]:
                     # "we could not read this mask" is not "this mask is open".
                     "unparsed": masks["unparsed"],
                 },
+            )
+        )
+
+    # Options that make the server run something when the share is used. This
+    # console never writes them, so one that is present was put there another
+    # way — which is exactly what somebody reading this report wants to know.
+    executing = {
+        option: value
+        for option, value in sorted(stored.items())
+        if shareconf.runs_commands(option) and (value or "").strip()
+    }
+    if executing:
+        as_root = any(
+            "".join(option.lower().split()).startswith("root") for option in executing
+        ) or any("".join(option.lower().split()) == "adminusers" for option in executing)
+        found.append(
+            Finding(
+                id="share_runs_commands",
+                severity="high" if as_root else "medium",
+                area="shares",
+                subject=name,
+                evidence={"options": executing, "observed_in": "share_registry_key"},
             )
         )
 

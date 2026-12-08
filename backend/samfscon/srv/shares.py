@@ -196,6 +196,7 @@ def create_share(
     created with — open to whoever looks in that moment.
     """
     _reject_administrative(name)
+    _reject_unusable(name)
     checked = shareconf.validate(options or {})
 
     if _exists(conn, name):
@@ -265,6 +266,7 @@ def update_share(
     Returns the applied changes with their previous values, for the audit log.
     """
     _reject_administrative(name)
+    _reject_unusable(name)
     checked = shareconf.validate(options or {})
 
     current = get_share(conn, name)
@@ -306,11 +308,23 @@ def delete_share(conn: ServerConnection, name: str) -> None:
     should do as a side effect of one.
     """
     _reject_administrative(name)
+    _reject_unusable(name)
 
-    if not _exists(conn, name):
-        raise NotFound(
-            "The share does not exist on this server.",
-            code="share_not_found",
+    # Raises share_not_found for one that does not exist.
+    current = get_share(conn, name)
+    if not current.editable:
+        # A share from the text smb.conf has no registry key. Deleting "its"
+        # key deleted nothing, the share stayed, and this function returned as
+        # if it had gone — which the route reported as deleted and the audit
+        # log recorded as done.
+        raise InvalidRequest(
+            "This share is defined in the server's smb.conf and cannot be deleted here.",
+            code="share_not_editable",
+            hint=(
+                "SAMFSCON edits the registry configuration, which is what can be "
+                "reached over the network. A share written into smb.conf has to be "
+                "removed there."
+            ),
             context={"share": name},
         )
 
@@ -526,6 +540,24 @@ def _reject_administrative(name: str) -> None:
             "This share belongs to the server itself and is not editable.",
             code="administrative_share",
             hint="IPC$, ADMIN$ and print$ are managed by Samba, not by a console.",
+            context={"share": name},
+        )
+
+
+def _reject_unusable(name: str) -> None:
+    """The name rule of creation, before anything is asked of the server.
+
+    `global` is why. The share's name is the registry key that gets written,
+    and that key also exists for the server's own settings. Changing or
+    deleting used to rely on NetShareGetInfo refusing the name; the refusal
+    belongs here, where it does not depend on what a server answers.
+    """
+    problem = shareconf.share_name_problem(name)
+    if problem:
+        raise InvalidRequest(
+            "This is not the name of a share that can be managed here.",
+            code="invalid_share_name",
+            hint=problem,
             context={"share": name},
         )
 

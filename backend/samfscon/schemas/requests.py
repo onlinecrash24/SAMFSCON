@@ -13,10 +13,9 @@ from pydantic import BaseModel, Field, field_validator
 
 from samfscon.config import MODE_AD_MEMBER, MODE_AUTO, MODE_STANDALONE
 
-# Share names Samba will not accept, and two it accepts but SAMFSCON will not
-# create: IPC$ and ADMIN$ are the server's own, and a console that offers to
-# redefine them is offering to lock its user out.
-RESERVED_SHARES = frozenset({"ipc$", "admin$", "global", "printers", "print$"})
+# The share-name rule lives with the share logic, which applies it to changes
+# and deletions as well; this module applies it to creation.
+from samfscon.srv.shareconf import share_name_problem
 
 
 class LoginRequest(BaseModel):
@@ -77,16 +76,11 @@ class ShareCreateRequest(BaseModel):
     @classmethod
     def _usable_name(cls, value: str) -> str:
         name = value.strip()
-        if not name:
-            raise ValueError("the share name is empty")
-        if name.lower() in RESERVED_SHARES:
-            raise ValueError(f"{name} is reserved by the server")
-        # The characters SMB itself cannot carry in a share name. Checked here
-        # so the refusal names the character, rather than arriving from the
-        # server as WERR_INVALID_NAME with nothing to go on.
-        forbidden = set('\\/:*?"<>|') & set(name)
-        if forbidden:
-            raise ValueError(f"the share name must not contain {' '.join(sorted(forbidden))}")
+        # Checked here so the refusal names the problem, rather than arriving
+        # from the server as WERR_INVALID_NAME with nothing to go on.
+        problem = share_name_problem(name)
+        if problem:
+            raise ValueError(problem)
         return name
 
     @field_validator("path", mode="after")

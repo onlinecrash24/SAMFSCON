@@ -221,6 +221,11 @@ export const de = {
     'Diese Freigabe steht in der smb.conf und kann hier nicht geändert werden.',
   'error.share_not_editable.hint':
     'SAMFSCON bearbeitet die Registry-Konfiguration. Eine in die smb.conf geschriebene Freigabe muss dort geändert werden — oder mit „net conf import“ in die Registry übernommen werden.',
+  'error.option_runs_commands':
+    'Diese Option lässt den Server einen Befehl ausführen und wird von hier aus nicht gesetzt.',
+  'error.option_runs_commands.hint':
+    'In der Konfiguration des Servers selbst setzen, an dessen Shell. SAMFSCON entfernt eine solche Option, schreibt aber keine.',
+  'error.invalid_share_name': 'Das ist nicht der Name einer Freigabe, die hier verwaltet werden kann.',
   'error.administrative_share': 'Diese Freigabe gehört dem Server selbst.',
   'error.administrative_share.hint':
     'IPC$, ADMIN$ und print$ verwaltet Samba, nicht eine Konsole.',
@@ -482,6 +487,10 @@ export const de = {
     'Alle Zugriffe laufen als root',
   'findings.share_force_user_root.why':
     '`force user = root` gibt jedem, der die Freigabe öffnen darf, die Rechte des Systemkontos auf allem darunter. Datei-ACLs greifen dann nicht mehr, und im Dateisystem ist nicht mehr erkennbar, wer etwas getan hat.',
+  'findings.share_runs_commands':
+    'Diese Freigabe lässt den Server Befehle ausführen',
+  'findings.share_runs_commands.why':
+    'In der Freigabe steht eine Option wie `root preexec`, `preexec`, `magic script` oder `admin users`. Der Server führt damit beim Verbinden oder Trennen einen Befehl aus — bei den `root`-Varianten als root — oder gibt Konten root-Rechte auf der Freigabe. SAMFSCON schreibt solche Optionen nie; sie wurde also auf anderem Weg gesetzt. Stimmt sie: nichts zu tun. Kennt sie niemand: entfernen und klären, woher sie kam.',
   'findings.share_hosts_allow_unparsable':
     'In hosts allow oder hosts deny steht ein Eintrag, den Samba nicht deuten kann',
   'findings.share_hosts_allow_unparsable.why':
@@ -1125,6 +1134,11 @@ export const en: Record<MessageKey, string> = {
   'error.share_not_editable': 'This share is defined in smb.conf and cannot be changed here.',
   'error.share_not_editable.hint':
     'SAMFSCON edits the registry configuration. A share written into smb.conf has to be changed there \u2014 or moved into the registry with \u2018net conf import\u2019.',
+  'error.option_runs_commands':
+    'This option makes the server run a command, and is not set from here.',
+  'error.option_runs_commands.hint':
+    'Set it in the server’s own configuration, at its shell. SAMFSCON will remove such an option, and will not write one.',
+  'error.invalid_share_name': 'This is not the name of a share that can be managed here.',
   'error.administrative_share': 'This share belongs to the server itself.',
   'error.administrative_share.hint':
     'IPC$, ADMIN$ and print$ are managed by Samba, not by a console.',
@@ -1384,6 +1398,10 @@ export const en: Record<MessageKey, string> = {
     'Every access runs as root',
   'findings.share_force_user_root.why':
     '`force user = root` gives anyone who may open the share the system account’s rights over everything beneath it. File ACLs stop applying, and the filesystem no longer records who did what.',
+  'findings.share_runs_commands':
+    'This share makes the server run commands',
+  'findings.share_runs_commands.why':
+    'The share carries an option such as `root preexec`, `preexec`, `magic script` or `admin users`. With it the server runs a command when somebody connects or disconnects — as root, for the `root` variants — or gives accounts root’s rights on the share. SAMFSCON never writes these, so it was set some other way. If it is meant: nothing to do. If nobody knows it: remove it and find out where it came from.',
   'findings.share_hosts_allow_unparsable':
     'hosts allow or hosts deny carries an entry Samba cannot read',
   'findings.share_hosts_allow_unparsable.why':

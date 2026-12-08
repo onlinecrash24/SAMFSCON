@@ -386,3 +386,120 @@ def test_validate_value_is_reachable_without_an_option_object() -> None:
         if option.type == shareconf.TYPE_BOOL:
             assert globalconf._validate_one(option, "Yes") == "yes"
             break
+
+
+# ---------------------------------------------------------------------------
+# Options that run commands, and names that are not shares
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "root preexec",
+        "Root PreExec",
+        "rootpreexec",
+        "root  preexec",
+        "root_preexec",
+        "preexec",
+        "exec",
+        "postexec",
+        "root postexec",
+        "magic script",
+        "admin users",
+        "include",
+        "copy",
+        "print command",
+        "dfree command",
+    ],
+)
+def test_an_option_that_runs_a_command_is_never_written(name: str) -> None:
+    """The API wrote any option name it was sent. `root preexec` runs as root
+    on the file server when somebody connects — so any flaw at the session
+    boundary was worth a root shell there. Compared the way Samba compares:
+    case and whitespace do not make it a different option."""
+    with pytest.raises(InvalidRequest) as caught:
+        shareconf.validate({name: "/bin/true"})
+    assert caught.value.code == "option_runs_commands"
+
+
+def test_an_option_that_runs_a_command_can_still_be_removed() -> None:
+    assert shareconf.validate({"root preexec": None}) == {"root preexec": None}
+
+
+def test_an_unknown_harmless_option_still_passes_through() -> None:
+    """The deny list is a list. A configuration this console did not write
+    stays preservable."""
+    assert shareconf.validate({"some future option": " x "}) == {"some future option": "x"}
+
+
+@pytest.mark.parametrize("name", ["global", "GLOBAL", "printers", "a\\b", "a/b", "", "  ", "a\nb"])
+def test_names_that_are_not_shares(name: str) -> None:
+    assert shareconf.share_name_problem(name) is not None
+
+
+@pytest.mark.parametrize("name", ["projects", "samfscon-test", "Müller & Söhne", "hidden$"])
+def test_names_that_are(name: str) -> None:
+    assert shareconf.share_name_problem(name) is None
+
+
+class _NoServer:
+    """A connection whose every attribute is a failure: the name has to be
+    refused before anything is asked of the server."""
+
+    def __getattr__(self, item: str):
+        raise AssertionError(f"the server was asked ({item}) for a name that should be refused")
+
+
+@pytest.mark.parametrize("name", ["global", "Global", "a\\b"])
+def test_changing_and_deleting_refuse_the_name_before_the_server_is_asked(name: str) -> None:
+    from samfscon.srv import shares
+
+    with pytest.raises(InvalidRequest) as caught:
+        shares.update_share(_NoServer(), name, options={})
+    assert caught.value.code == "invalid_share_name"
+
+    with pytest.raises(InvalidRequest) as caught:
+        shares.delete_share(_NoServer(), name)
+    assert caught.value.code == "invalid_share_name"
+
+
+def test_deleting_a_share_from_smb_conf_is_refused_not_reported_done(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It has no registry key, so deleting "its" key deleted nothing — and the
+    function returned as if the share had gone."""
+    from samfscon.srv import registry, shares
+
+    deleted: list[str] = []
+    monkeypatch.setattr(
+        shares,
+        "get_share",
+        lambda _conn, name: shares.Share(
+            name=name, type="disk", path="/srv/x", comment=None, special=False, editable=False
+        ),
+    )
+    monkeypatch.setattr(registry, "delete_section", lambda _conn, name: deleted.append(name))
+
+    with pytest.raises(InvalidRequest) as caught:
+        shares.delete_share(object(), "legacy")
+
+    assert caught.value.code == "share_not_editable"
+    assert deleted == []
+
+
+def test_deleting_a_registry_share_still_deletes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from samfscon.srv import registry, shares
+
+    deleted: list[str] = []
+    monkeypatch.setattr(
+        shares,
+        "get_share",
+        lambda _conn, name: shares.Share(
+            name=name, type="disk", path="/srv/x", comment=None, special=False, editable=True
+        ),
+    )
+    monkeypatch.setattr(registry, "delete_section", lambda _conn, name: deleted.append(name))
+
+    shares.delete_share(object(), "projects")
+    assert deleted == ["projects"]

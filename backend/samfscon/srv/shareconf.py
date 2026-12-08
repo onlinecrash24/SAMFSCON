@@ -471,6 +471,86 @@ SHOWN_SEPARATELY = frozenset({"path", "comment"})
 SRVSVC_OWNED = SHOWN_SEPARATELY
 
 
+# Options that make the server run something, or read configuration from
+# somewhere else. Never written by this console, whoever asks.
+#
+# The account could set them anyway — `net rpc conf setparm` reaches the same
+# registry key — so this is not a privilege boundary. It is about what a flaw at
+# the *session* boundary is worth. With these writable through the API, any
+# future cross-site request or script injection in this console is one POST
+# away from a command running as root on the file server (`root preexec` runs
+# when anybody connects to the share). Without them it is a configuration
+# change, which is bad and bounded.
+#
+# Compared with whitespace removed, because that is how Samba compares option
+# names: `rootpreexec` and `root  preexec` are the same option to the parser.
+# `exec` is Samba's synonym for `preexec`.
+_RUNS_COMMANDS = (
+    "preexec",
+    "exec",
+    "root preexec",
+    "postexec",
+    "root postexec",
+    "magic script",
+    "magic output",
+    "admin users",
+    "include",
+    "copy",
+    "config file",
+    "dfree command",
+    "print command",
+    "lpq command",
+    "lprm command",
+    "lppause command",
+    "lpresume command",
+    "queuepause command",
+    "queueresume command",
+)
+
+
+def _squeeze(name: str) -> str:
+    return "".join(name.lower().replace("_", " ").split())
+
+
+_RUNS_COMMANDS_SQUEEZED = frozenset(_squeeze(name) for name in _RUNS_COMMANDS)
+
+
+def runs_commands(name: str) -> bool:
+    """Whether *name* is an option that executes or includes something."""
+    return _squeeze(name) in _RUNS_COMMANDS_SQUEEZED
+
+
+# Share names Samba will not accept, and two it accepts but SAMFSCON will not
+# touch: IPC$ and ADMIN$ are the server's own, and a console that offers to
+# redefine them is offering to lock its user out. `global` is the one that
+# matters most: it is a section of the same registry, and a share operation
+# reaching it would be editing the server's settings past every guard the
+# settings view has.
+RESERVED_SHARES = frozenset({"ipc$", "admin$", "global", "printers", "print$"})
+
+# The characters SMB itself cannot carry in a share name.
+_FORBIDDEN_IN_NAME = frozenset('\\/:*?"<>|')
+
+
+def share_name_problem(name: str) -> str | None:
+    """Why *name* cannot be a share this console manages, or None.
+
+    One rule for creating, changing and deleting. It used to be applied only
+    when creating; the other two relied on the server refusing the name.
+    """
+    text = name.strip()
+    if not text:
+        return "the share name is empty"
+    if text.lower() in RESERVED_SHARES:
+        return f"{text} is reserved by the server"
+    forbidden = _FORBIDDEN_IN_NAME & set(text)
+    if forbidden:
+        return f"the share name must not contain {' '.join(sorted(forbidden))}"
+    if any(ord(char) < 32 for char in text):
+        return "the share name must not contain control characters"
+    return None
+
+
 @dataclass
 class ShareOptions:
     """A share's stored options, split into what we know and what we do not."""
@@ -524,7 +604,9 @@ def validate(options: dict[str, str | None]) -> dict[str, str | None]:
 
     Values for options outside the catalogue pass through unchanged. Refusing
     them would make this console unable to preserve a configuration it did not
-    write, which is worse than not validating them.
+    write, which is worse than not validating them. The exception is the
+    options that run commands — see ``_RUNS_COMMANDS``. Those are refused
+    whatever their value; removing one is always allowed.
     """
     checked: dict[str, str | None] = {}
 
@@ -542,6 +624,18 @@ def validate(options: dict[str, str | None]) -> dict[str, str | None]:
         if value is None:
             checked[name] = None  # a deletion needs no checking
             continue
+
+        if runs_commands(name):
+            raise InvalidRequest(
+                f"{name!r} makes the server run a command, and is not set from here.",
+                code="option_runs_commands",
+                hint=(
+                    "Set it in the server's own configuration, by somebody at "
+                    "its shell. SAMFSCON will remove such an option, and will "
+                    "not write one."
+                ),
+                context={"option": name},
+            )
 
         option = BY_NAME.get(name)
         if option is None:

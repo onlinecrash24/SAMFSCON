@@ -651,3 +651,25 @@ def test_the_finding_records_that_it_was_asked_rather_than_worked_out() -> None:
 def test_the_rule_is_declared() -> None:
     assert "share_root_not_writable" in findings.IDS
 
+
+
+@pytest.mark.parametrize(
+    ("options", "severity"),
+    [
+        ({"root preexec": "/usr/local/bin/x"}, "high"),
+        ({"rootpostexec": "/usr/local/bin/x"}, "high"),
+        ({"admin users": "@staff"}, "high"),
+        ({"preexec": "/usr/local/bin/x"}, "medium"),
+        ({"magic script": "run.sh"}, "medium"),
+    ],
+)
+def test_an_option_that_runs_commands_is_reported(options: dict[str, str], severity: str) -> None:
+    """This console never writes one, so one that is there came another way."""
+    finding = one(evaluate(shares=[share(options=options)]), "share_runs_commands")
+    assert finding.severity == severity
+    assert finding.evidence["options"] == options
+
+
+def test_an_empty_exec_option_is_not_a_finding() -> None:
+    found = evaluate(shares=[share(options={"preexec": "  ", "comment": "exec nothing"})])
+    assert "share_runs_commands" not in ids(found)
