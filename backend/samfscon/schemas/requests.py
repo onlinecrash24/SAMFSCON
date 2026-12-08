@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from samfscon.config import MODE_AD_MEMBER, MODE_AUTO, MODE_STANDALONE
 
@@ -151,6 +151,12 @@ class SecurityDescriptorRequest(BaseModel):
     renders losslessly, it is what ``smbcacls`` prints, and it is therefore the
     one an administrator can check the result against outside this console.
     """
+
+    # Unknown fields are refused here, where everywhere else they are ignored.
+    # The flag below was renamed, and a client still sending the old name would
+    # otherwise be answered "saved" with the flag quietly off — a descriptor
+    # written unprotected by somebody who asked for the opposite.
+    model_config = ConfigDict(extra="forbid")
 
     sddl: str = Field(min_length=1, max_length=65536)
     # Whether the DACL is written as protected: the parent's entries stop
