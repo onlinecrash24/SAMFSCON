@@ -14,6 +14,83 @@ release.
 
 ---
 
+## 0.3.2 — 2026-12-08
+
+A second security release, one day after the first. The reviewer re-measured
+0.3.1 and found seven of its twelve fixes complete, four partial, none
+missing, and three new faults that the fixes themselves had introduced. This
+release finishes the partial ones and corrects the new ones. Nothing was
+added.
+
+**Read this before upgrading.** Three things behave differently.
+
+- The realm field is no longer filled in for you. Where a server has no
+  configured realm, the realm it reports is shown beside the empty field with
+  a button, and you take it or type one. Give every profile its realm, or
+  list the realm in `SAMFSCON_TRUSTED_REALMS`, and the question does not come
+  up.
+- `user@OTHER.REALM` signs in only if that realm is the server's own or one
+  the installation names. An account from a trusted domain needs that domain
+  in `SAMFSCON_TRUSTED_REALMS`.
+- The limit on sign-in attempts at one account, counted across all addresses,
+  is `SAMFSCON_LOGIN_ACCOUNT_MAX_ATTEMPTS` and defaults to 10 per window. It
+  was 20, fixed in code. Set it below your domain's lockout threshold.
+
+**Introduced by 0.3.1, corrected here.**
+
+- N-1. The new account-wide sign-in limit was four times the per-address one:
+  20 with the shipped settings, so a domain that locks an account at 20
+  failed attempts or fewer could be made to lock it through the form from
+  four addresses. It is a setting now; see above. It stays a trade, and
+  SECURITY.md says which.
+- N-2. The new splitting of a permission list counted brackets inside the
+  strings of a conditional entry. An opening bracket there made that entry
+  and every one after it disappear from the editor, and the next save wrote
+  the list back without them. Strings are skipped, and a descriptor whose
+  brackets or quotes do not close is refused rather than shown short.
+- N-3. The new check on a server address met a configured one as it stood: a
+  trailing dot, a port or an umlaut in `SAMFSCON_SERVER_HOST` or in a profile,
+  all of which worked in 0.3.0, failed at every use, starting with the server
+  list the sign-in form loads. Configured addresses are cleaned as typed ones
+  are, when they are loaded; one that is still not a host is logged and left
+  out.
+
+**Finished here.**
+
+- F-2. Taking the realm a server names for itself is an act. 0.3.1 typed it
+  into the field, and pressing Enter confirmed it.
+- F-3. The realm in a user name is held to the installation's list. It was
+  checked for its shape only, and chose which KDC the container looked up.
+- F-6. Three other routes to a command running on the file server are closed
+  as far as a rule about names can close them: an option name may hold no
+  control character; `vfs objects` takes module names and no paths; and an
+  option whose name contains command, script, exec or program is refused,
+  whichever module defines it. The diagnostics report all three.
+- F-10. The notes of a successful probe no longer quote the library's error
+  text, which the error path had already stopped sending.
+- F-12. A client still sending the old name of the inheritance flag is
+  refused instead of being answered "saved" with the flag off.
+
+SECURITY.md said more than the code did in three places; it says what is the
+case now, and lists what was deliberately left: `force user = root` and a
+share path of `/` are reported and not refused, the diagnostics read only a
+share's own registry key, the probe tells an unauthenticated caller what a
+configured server reports about itself, and the built-in administrator and
+guest can be changed though not deleted.
+
+**Not verified.** As with 0.3.1, none of this was run against a file server;
+every fix has a test that failed before it and passes after it, against
+stand-ins. The three routes closed under F-6 and the fault in N-2 rest on
+behaviour of Samba and of its Python bindings that neither the reviewer nor
+this project measured: that a module named as a path is loaded from that
+file, that module options of those names run a program, that a string is cut
+at a NUL, and that a server writes brackets inside a condition's string
+unescaped. The fixes assume it. The change to the sign-in form was looked at
+in a browser against a stand-in API. The reviewer has not yet seen this
+release.
+
+---
+
 ## 0.3.1 — 2026-12-08
 
 A security release. The reviewer who went through the code in November came
