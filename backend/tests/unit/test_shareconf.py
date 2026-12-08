@@ -503,3 +503,68 @@ def test_deleting_a_registry_share_still_deletes(monkeypatch: pytest.MonkeyPatch
 
     shares.delete_share(object(), "projects")
     assert deleted == ["projects"]
+
+
+# ---------------------------------------------------------------------------
+# The same result by other routes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["root preexec\x00", "root preexec\n", "root\tpreexec", "x[y]", "a=b", "wide links\x00"],
+)
+def test_an_option_name_with_anything_invisible_in_it_is_refused(name: str) -> None:
+    """Every check is a comparison of names. `root preexec` followed by a NUL
+    is a different string to all of them and, if the binding cuts a string at
+    NUL, the same option to the server."""
+    with pytest.raises(InvalidRequest) as caught:
+        shareconf.validate({name: "/bin/true"})
+    assert caught.value.code == "invalid_option_name"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "virusfilter:infected file command",
+        "virusfilter:scan error command",
+        "tsmsm:hsm script",
+        "some module:helper program",
+        "future:exec on connect",
+    ],
+)
+def test_a_module_option_that_runs_a_program_is_refused(name: str) -> None:
+    """The fixed list names Samba's own options. A module's are caught by what
+    such options are called."""
+    with pytest.raises(InvalidRequest) as caught:
+        shareconf.validate({name: "/bin/true"})
+    assert caught.value.code == "option_runs_commands"
+    assert shareconf.validate({name: None}) == {name: None}
+
+
+def test_no_catalogued_option_is_caught_by_the_name_rule() -> None:
+    """Or the form would offer an option the server-side check refuses."""
+    assert [name for name in shareconf.BY_NAME if shareconf.runs_commands(name)] == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "/srv/share/evil.so",
+        "recycle /srv/share/evil.so",
+        "../../tmp/x",
+        "recycle,./x.so",
+        "full_audit:a/b",
+    ],
+)
+def test_a_vfs_module_given_as_a_path_is_refused(value: str) -> None:
+    """Samba loads it from that file: a shared object of somebody's choosing
+    inside smbd, which is `root preexec` by another route."""
+    with pytest.raises(InvalidRequest) as caught:
+        shareconf.validate({"vfs objects": value})
+    assert caught.value.code == "vfs_module_not_a_name"
+
+
+def test_named_vfs_modules_are_still_written() -> None:
+    result = shareconf.validate({"vfs objects": "full_audit:archive, recycle shadow_copy2"})
+    assert result == {"vfs objects": "full_audit:archive recycle shadow_copy2"}

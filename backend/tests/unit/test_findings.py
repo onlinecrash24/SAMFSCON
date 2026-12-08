@@ -673,3 +673,21 @@ def test_an_option_that_runs_commands_is_reported(options: dict[str, str], sever
 def test_an_empty_exec_option_is_not_a_finding() -> None:
     found = evaluate(shares=[share(options={"preexec": "  ", "comment": "exec nothing"})])
     assert "share_runs_commands" not in ids(found)
+
+
+def test_a_vfs_module_loaded_from_a_path_is_reported() -> None:
+    found = evaluate(shares=[share(options={"vfs objects": "recycle /srv/x/evil.so"})])
+    finding = one(found, "share_runs_commands")
+    assert finding.evidence["options"] == {"vfs objects": "recycle /srv/x/evil.so"}
+
+
+def test_a_module_option_that_runs_a_program_is_reported() -> None:
+    found = evaluate(
+        shares=[share(options={"virusfilter:infected file command": "/usr/local/bin/x"})]
+    )
+    assert "share_runs_commands" in ids(found)
+
+
+def test_ordinary_vfs_modules_are_not_a_finding() -> None:
+    found = evaluate(shares=[share(options={"vfs objects": "recycle full_audit:archive"})])
+    assert "share_runs_commands" not in ids(found)

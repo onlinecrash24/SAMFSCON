@@ -226,6 +226,11 @@ export const de = {
   'error.option_runs_commands.hint':
     'In der Konfiguration des Servers selbst setzen, an dessen Shell. SAMFSCON entfernt eine solche Option, schreibt aber keine.',
   'error.invalid_share_name': 'Das ist nicht der Name einer Freigabe, die hier verwaltet werden kann.',
+  'error.invalid_option_name': 'Das ist kein Name einer Option.',
+  'error.invalid_option_name.hint': 'Nur Buchstaben, Ziffern, Leerzeichen und : . - _.',
+  'error.vfs_module_not_a_name': 'Ein VFS-Modul wird mit Namen genannt, nicht als Pfad.',
+  'error.vfs_module_not_a_name.hint':
+    'Samba lädt ein als Pfad angegebenes Modul aus genau dieser Datei. Ein installiertes Modul nennen — recycle, shadow_copy2, full_audit — wahlweise als modul:instanz.',
   'error.sddl_unbalanced': 'Die Einträge dieser Berechtigung lassen sich nicht auseinanderhalten.',
   'error.sddl_unbalanced.hint':
     'Eine Klammer oder ein Anführungszeichen darin ist nicht geschlossen. Sie wird hier weder angezeigt noch bearbeitet, weil ein Speichern nur den verstandenen Teil zurückschriebe. Für dieses Objekt smbcacls oder den Windows-Sicherheitsdialog verwenden.',
@@ -1144,6 +1149,11 @@ export const en: Record<MessageKey, string> = {
   'error.option_runs_commands.hint':
     'Set it in the server’s own configuration, at its shell. SAMFSCON will remove such an option, and will not write one.',
   'error.invalid_share_name': 'This is not the name of a share that can be managed here.',
+  'error.invalid_option_name': 'This is not the name of an option.',
+  'error.invalid_option_name.hint': 'Letters, digits, spaces and : . - _ only.',
+  'error.vfs_module_not_a_name': 'A VFS module is named, not given as a path.',
+  'error.vfs_module_not_a_name.hint':
+    'Samba loads a module given as a path from that file. Name an installed module — recycle, shadow_copy2, full_audit — optionally as module:instance.',
   'error.sddl_unbalanced': 'The entries of this security descriptor could not be told apart.',
   'error.sddl_unbalanced.hint':
     'A bracket or a quotation mark in it is not closed. It is neither shown nor edited here, because saving would write back only the part that was understood. Use smbcacls or the Windows security dialog for this object.',

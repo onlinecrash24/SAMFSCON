@@ -598,6 +598,10 @@ def _share_options(name: str, stored: dict[str, str]) -> list[Finding]:
         for option, value in sorted(stored.items())
         if shareconf.runs_commands(option) and (value or "").strip()
     }
+    # A module given as a path is a file loaded into smbd, which is the same
+    # thing by another route.
+    if shareconf.unloadable_vfs_modules(stored.get("vfs objects") or ""):
+        executing["vfs objects"] = stored["vfs objects"]
     if executing:
         as_root = any(
             "".join(option.lower().split()).startswith("root") for option in executing

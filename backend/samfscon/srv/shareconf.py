@@ -515,9 +515,43 @@ def _squeeze(name: str) -> str:
 _RUNS_COMMANDS_SQUEEZED = frozenset(_squeeze(name) for name in _RUNS_COMMANDS)
 
 
+# The list above is the options Samba itself defines. Modules define their own,
+# under names this console cannot enumerate — `virusfilter:infected file
+# command`, `tsmsm:hsm script` — and those run a program just the same. They
+# are caught by what such options are called: no option in the catalogue has
+# one of these words in its name, and one that is refused wrongly can still be
+# set at the server's shell, which is the direction to be wrong in.
+_COMMAND_WORDS = ("command", "script", "exec", "program")
+
+# An option name, as far as this console will write one: letters, digits,
+# spaces, and the punctuation module options use. Nothing else — in particular
+# no control character. A name ending in NUL is a different string to every
+# check here and, if the RPC binding cuts a string at NUL, the same option to
+# the server.
+_OPTION_NAME_RE = re.compile(r"^[A-Za-z0-9 _:.\-]+$")
+
+# A VFS module, optionally with an instance name: `recycle`, `shadow_copy2`,
+# `full_audit:archive`. Samba loads a module name that is a path as that file,
+# so a path here is a shared object of somebody's choosing loaded into smbd —
+# `root preexec` by another route.
+_VFS_MODULE_RE = re.compile(r"^[A-Za-z0-9_]+(?::[A-Za-z0-9_.\-]+)?$")
+
+
 def runs_commands(name: str) -> bool:
     """Whether *name* is an option that executes or includes something."""
-    return _squeeze(name) in _RUNS_COMMANDS_SQUEEZED
+    squeezed = _squeeze(name)
+    return squeezed in _RUNS_COMMANDS_SQUEEZED or any(
+        word in squeezed for word in _COMMAND_WORDS
+    )
+
+
+def unloadable_vfs_modules(value: str) -> list[str]:
+    """The entries of a `vfs objects` value that are not plain module names."""
+    return [
+        item
+        for item in re.split(r"[,\s]+", value or "")
+        if item and not _VFS_MODULE_RE.fullmatch(item)
+    ]
 
 
 # Share names Samba will not accept, and two it accepts but SAMFSCON will not
@@ -611,9 +645,18 @@ def validate(options: dict[str, str | None]) -> dict[str, str | None]:
     checked: dict[str, str | None] = {}
 
     for raw_name, value in options.items():
-        name = raw_name.strip().lower().replace("_", " ")
-        if not name:
+        if not raw_name.strip():
             continue
+        # Before anything is compared: every check below is a comparison of
+        # names, and a name with something invisible in it passes them all.
+        if not _OPTION_NAME_RE.fullmatch(raw_name) or len(raw_name) > 128:
+            raise InvalidRequest(
+                "This is not the name of an option.",
+                code="invalid_option_name",
+                hint="Letters, digits, spaces and : . - _ only.",
+                context={"option": raw_name},
+            )
+        name = raw_name.strip().lower().replace("_", " ")
         if name in SRVSVC_OWNED:
             raise InvalidRequest(
                 f"{name!r} is set through the share itself, not through its options.",
@@ -643,6 +686,19 @@ def validate(options: dict[str, str | None]) -> dict[str, str | None]:
             continue
 
         checked[name] = _validate_one(option, value)
+        if name == "vfs objects":
+            paths = unloadable_vfs_modules(checked[name] or "")
+            if paths:
+                raise InvalidRequest(
+                    "A VFS module is named, not given as a path.",
+                    code="vfs_module_not_a_name",
+                    hint=(
+                        "Samba loads a module given as a path from that file. "
+                        "Name an installed module — recycle, shadow_copy2, "
+                        "full_audit — optionally as module:instance."
+                    ),
+                    context={"option": name, "modules": paths},
+                )
 
     return checked
 
