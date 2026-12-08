@@ -60,9 +60,12 @@ export const de = {
   'login.noServerConfigured':
     'Hier ist kein Server eingerichtet, und eine Adresse einzutippen ist abgeschaltet. Der Betreiber setzt SAMFSCON_SERVER_HOST oder legt Serverprofile an (SAMFSCON_SERVERS_FILE) — oder erlaubt freie Eingabe mit SAMFSCON_ALLOW_CUSTOM_SERVERS=1.',
   'login.realm': 'Kerberos-Realm',
-  'login.realmHelp': 'Nur nötig, wenn der Server ihn nicht selbst nennt.',
+  'login.realmHelp': 'Nötig, wenn für diesen Server kein Realm festgelegt ist.',
   'login.realmUnverified':
-    'Diesen Realm hat der Server ungeprüft selbst genannt. Er bestimmt, wohin die Anmeldung geht – bitte prüfen. Dauerhaft: Realm im Serverprofil oder in SAMFSCON_TRUSTED_REALMS eintragen.',
+    'Der Server nennt sich selbst den Realm {realm} – ungeprüft, über eine Abfrage ohne Anmeldung. Der Realm bestimmt, wohin Ihre Anmeldung geht. Nur übernehmen, wenn er stimmt. Dauerhaft: Realm im Serverprofil oder in SAMFSCON_TRUSTED_REALMS eintragen.',
+  'login.realmDiffers':
+    'Der Server nennt einen anderen Realm als eingetragen: {realm}. Ungeprüft, über eine Abfrage ohne Anmeldung. Im Zweifel den eingetragenen behalten.',
+  'login.realmAccept': '{realm} übernehmen',
 
   'login.mode': 'Art des Servers',
   'login.mode.ad_member': 'Domänenmitglied (Kerberos)',
@@ -992,9 +995,12 @@ export const en: Record<MessageKey, string> = {
   'login.noServerConfigured':
     'No server is configured here, and typing an address is switched off. The operator sets SAMFSCON_SERVER_HOST or adds server profiles (SAMFSCON_SERVERS_FILE) — or allows free entry with SAMFSCON_ALLOW_CUSTOM_SERVERS=1.',
   'login.realm': 'Kerberos realm',
-  'login.realmHelp': 'Only needed when the server will not name it itself.',
+  'login.realmHelp': 'Needed when no realm is set for this server.',
   'login.realmUnverified':
-    'The server named this realm itself, unverified. It decides where the sign-in is sent – please check it. For good: put the realm in the server profile or in SAMFSCON_TRUSTED_REALMS.',
+    'The server names its own realm as {realm} – unverified, through a query without sign-in. The realm decides where your sign-in is sent. Take it only if it is right. For good: put the realm in the server profile or in SAMFSCON_TRUSTED_REALMS.',
+  'login.realmDiffers':
+    'The server names a realm other than the one entered: {realm}. Unverified, through a query without sign-in. If in doubt, keep the one entered.',
+  'login.realmAccept': 'Use {realm}',
 
   'login.mode': 'Kind of server',
   'login.mode.ad_member': 'Domain member (Kerberos)',

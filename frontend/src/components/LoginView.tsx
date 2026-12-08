@@ -24,6 +24,7 @@ import type { AppInfo, ServerListing, ServerMode, ServerProbe } from '../api/typ
 import { useI18n } from '../i18n'
 import { forgetServer, listRecentServers, type RecentServer } from '../state/recentServers'
 import { useSession } from '../state/session'
+import { realmOffer } from './loginRealm'
 import { LogoLockup } from './Logo'
 import { SourceNote } from './SourceNote'
 import { Badge, Banner, ErrorMessage, Field, Spinner } from './primitives'
@@ -108,6 +109,9 @@ export function LoginView() {
     return null
   }, [mode, probe, profile, choice, servers])
 
+  // The realm the server named for itself, while nobody has taken it.
+  const offered = realmOffer(probe, realm)
+
   async function runProbe(address: string) {
     const trimmed = address.trim()
     if (!trimmed) return
@@ -120,11 +124,12 @@ export function LoginView() {
       // than what somebody guessed a minute ago against a different address.
       if (result.decided) setMode('')
       // A settled realm is the backend's business and nothing is sent. An
-      // unsettled one is offered in the field, where it can be read before it
-      // is used: it came from an unauthenticated answer, and it decides which
-      // KDC the password-derived request goes to.
+      // unsettled one is NOT put into the field. It came from an
+      // unauthenticated answer and decides which KDC the password-derived
+      // request goes to; filled in for them, somebody who typed a name and a
+      // password and pressed Enter had "confirmed" it without reading a word.
+      // It is shown beside the field with a button, and taking it is an act.
       if (result.realm_settled) setRealm('')
-      else if (result.realm) setRealm(result.realm)
     } catch (cause) {
       setProbe(null)
       setProbeError(cause)
@@ -318,10 +323,7 @@ export function LoginView() {
         )}
 
         {effectiveMode === 'ad_member' && !probe?.realm_settled && (
-          <Field
-            label={t('login.realm')}
-            hint={probe?.realm ? t('login.realmUnverified') : t('login.realmHelp')}
-          >
+          <Field label={t('login.realm')} hint={t('login.realmHelp')}>
             <input
               type="text"
               value={realm}
@@ -330,6 +332,20 @@ export function LoginView() {
               placeholder="EXAMPLE.LAN"
               onChange={(event) => setRealm(event.target.value)}
             />
+            {offered !== null && (
+              <div className="login__realm-offer">
+                <Banner
+                  message={t(
+                    offered.differs ? 'login.realmDiffers' : 'login.realmUnverified',
+                    { realm: offered.realm },
+                  )}
+                  tone="warning"
+                />
+                <button type="button" className="button" onClick={() => setRealm(offered.realm)}>
+                  {t('login.realmAccept', { realm: offered.realm })}
+                </button>
+              </div>
+            )}
           </Field>
         )}
 

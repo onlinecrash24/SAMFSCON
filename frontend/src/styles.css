@@ -258,6 +258,14 @@ button:focus-visible {
   border-radius: 10px;
 }
 .login__card .button--primary { width: 100%; margin-top: 8px; padding: 9px; }
+.login__realm-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 .login__probe {
   margin: 10px 0;
   padding: 10px 12px;
