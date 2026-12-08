@@ -193,5 +193,5 @@ re-measured after the fix. The reviews are listed at
   and not run: the three new findings fixed, the remainders fixed or accepted
   as listed above, no new fault from that round's fixes, and one remainder —
   the path check on `vfs objects` depended on how the option's name was
-  spelled. Fixed on the development branch the same day; it ships in the
-  release after 0.3.2.
+  spelled. Fixed on the development branch the same day and shipped in
+  0.3.3.

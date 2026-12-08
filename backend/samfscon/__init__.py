@@ -7,4 +7,4 @@ bindings. Nothing is installed on the server, and no file of its file system is
 touched directly.
 """
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
