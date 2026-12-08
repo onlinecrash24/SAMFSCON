@@ -88,11 +88,11 @@ async def create_user(
         )
 
     with audit.operation("account.create", target=payload.name) as record:
-        result = await srv_write(worker, session, _write, label="accounts.create")
         # The flags, not the password. The record says what kind of account was
         # made, which is what an audit trail is for.
         record["disabled"] = payload.disabled
         record["password_never_expires"] = payload.password_never_expires
+        result = await srv_write(worker, session, _write, label="accounts.create")
 
     return result
 
@@ -189,6 +189,9 @@ async def set_members(
         return accounts.set_members(conn, name, add=payload.add, remove=payload.remove)
 
     with audit.operation("group.members", target=name) as record:
+        # Members are changed one at a time and nothing rolls back. If the
+        # third of five fails, this is the only record of what was attempted.
+        record["requested"] = {"add": list(payload.add), "remove": list(payload.remove)}
         applied = await srv_write(worker, session, _write, label="accounts.members")
         record["applied"] = applied
 

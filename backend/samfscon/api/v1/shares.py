@@ -105,8 +105,11 @@ async def create_share(
         )
 
     with audit.operation("share.create", target=payload.name) as record:
-        result = await srv_write(worker, session, _write, label="shares.create")
+        # Before the write, so that a creation that fails still says what was
+        # asked for. What was applied replaces the options once it is known.
         record["path"] = payload.path
+        record["options"] = options
+        result = await srv_write(worker, session, _write, label="shares.create")
         record["options"] = result.get("options")
 
     # A share is a registry key; the directory it points at is not, and its

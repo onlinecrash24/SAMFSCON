@@ -86,9 +86,6 @@ async def update_config(
         # srv_write is never retried: a half-failed configuration write must
         # surface, not be replayed.
         result = await srv_write(worker, session, _write, label="config.update")
-        # `changes` and `extra` are the two keys AuditLog.operation reads
-        # (core/audit.py:186 and :190). Four existing sites set keys it never
-        # looks at, and their detail is dropped from the trail without a word.
         record["changes"] = result["applied"]
         record["extra"]["confirmed"] = sorted(payload.confirm)
         record["extra"]["section_created"] = result["section_created"]

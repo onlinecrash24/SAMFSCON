@@ -72,6 +72,9 @@ async def set_share_permissions(
         return {"old": before.sddl, "new": payload.sddl}
 
     with audit.operation("permissions.share", target=share) as record:
+        # What was asked for, in case the write fails; old and new once it
+        # has not.
+        record["sddl"] = {"new": payload.sddl}
         change = await srv_write(worker, session, _write, label="permissions.shareWrite")
         record["sddl"] = change
 
@@ -132,6 +135,7 @@ async def set_path_permissions(
         return {"old": before, "new": payload.sddl}
 
     with audit.operation("permissions.path", target=f"{share}\\{path}") as record:
+        record["sddl"] = {"new": payload.sddl}
         change = await srv_write(worker, session, _write, label="permissions.pathWrite")
         record["sddl"] = change
 

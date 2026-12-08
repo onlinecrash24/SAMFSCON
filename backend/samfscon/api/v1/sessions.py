@@ -100,9 +100,9 @@ async def close_file(
     victim = await srv_read(worker, session, _read, label="sessions.file")
 
     with audit.operation("file.close", target=str(payload.file_id)) as record:
-        await srv_write(worker, session, _write, label="sessions.close")
         if victim is not None:
             record["path"] = victim.get("path")
             record["user"] = victim.get("user")
+        await srv_write(worker, session, _write, label="sessions.close")
 
     return {"file_id": payload.file_id, "status": "closed", "file": victim}

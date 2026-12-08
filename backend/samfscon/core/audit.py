@@ -158,6 +158,15 @@ class AuditLog:
 
             with audit.operation("user.create", actor=a, target=dn) as rec:
                 rec["changes"] = {...}
+                rec["path"] = "/srv/x"
+
+        Every key set on it reaches the entry. ``changes`` and ``target`` have
+        places of their own; anything else is written beside them. It used to
+        be that only ``changes`` and ``extra`` were read, and six call sites
+        set other keys — the path and options of a new share, the old and new
+        descriptor of a permission change, who was added to a group — which
+        were dropped without a word. The trail then said that something had
+        been done to a target and not what.
         """
         record: dict[str, Any] = {"changes": dict(changes) if changes else {}, "extra": {}}
         started = time.monotonic()
@@ -175,7 +184,7 @@ class AuditLog:
                 duration_ms=int((time.monotonic() - started) * 1000),
                 session_id=session_id,
                 client_ip=client_ip,
-                extra=record.get("extra") or None,
+                extra=_detail(record),
             )
             raise
         self.record(
@@ -187,8 +196,42 @@ class AuditLog:
             duration_ms=int((time.monotonic() - started) * 1000),
             session_id=session_id,
             client_ip=client_ip,
-            extra=record.get("extra") or None,
+            extra=_detail(record),
         )
+
+
+# The fields an entry is made of. A detail may not be called one of these: it
+# is merged into the same object, and "result" or "actor" set by a call site
+# would replace the real one.
+_ENTRY_FIELDS = frozenset(
+    {
+        "ts",
+        "action",
+        "actor",
+        "result",
+        "target",
+        "changes",
+        "error",
+        "error_code",
+        "duration_ms",
+        "session",
+        "client_ip",
+    }
+)
+
+
+def _detail(record: dict[str, Any]) -> dict[str, Any] | None:
+    """Everything a call site put on the record that has no place of its own."""
+    detail: dict[str, Any] = dict(record.get("extra") or {})
+    for key, value in record.items():
+        if key in ("changes", "extra", "target"):
+            continue
+        detail[key] = value
+    safe = {
+        (f"detail_{key}" if key in _ENTRY_FIELDS else key): value
+        for key, value in detail.items()
+    }
+    return safe or None
 
 
 _audit: AuditLog | None = None
