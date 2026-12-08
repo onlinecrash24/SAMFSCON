@@ -358,3 +358,45 @@ def test_an_error_before_sign_in_carries_no_raw_detail(monkeypatch) -> None:
     assert "detail" not in error
     assert "dialling" not in response.text
     assert error["code"]
+
+
+def test_a_probe_that_half_succeeds_quotes_no_library_text(monkeypatch) -> None:
+    """The notes travel in a 200. With one of the two services answering, the
+    other's raw error text went out without a session — the same text the
+    error handler had stopped sending."""
+    import socket
+    import sys
+    import types
+
+    from samfscon.srv import discovery
+    from samfscon.srv.discovery import ServerProbe
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("NT_STATUS_ACCESS_DENIED: internal text about 10.9.8.7 pipe \\lsarpc")
+
+    lsa = types.SimpleNamespace(lsarpc=refuse)
+    srvsvc = types.SimpleNamespace(srvsvc=refuse)
+    samba = types.ModuleType("samba")
+    dcerpc = types.ModuleType("samba.dcerpc")
+    dcerpc.lsa, dcerpc.srvsvc = lsa, srvsvc
+    samba.dcerpc = dcerpc
+    monkeypatch.setitem(sys.modules, "samba", samba)
+    monkeypatch.setitem(sys.modules, "samba.dcerpc", dcerpc)
+    monkeypatch.setitem(sys.modules, "samba.dcerpc.lsa", lsa)
+    monkeypatch.setitem(sys.modules, "samba.dcerpc.srvsvc", srvsvc)
+
+    def no_ptr(_address):
+        raise OSError("[Errno 1] resolver said something about ns1.internal")
+
+    monkeypatch.setattr(socket, "gethostbyaddr", no_ptr)
+
+    result = ServerProbe(host="10.9.8.7")
+    discovery._probe_lsa(result, None, None)
+    discovery._probe_srvsvc(result, None, None)
+    discovery._reverse_lookup(result)
+
+    text = " | ".join(result.notes)
+    assert len(result.notes) == 3, result.notes
+    assert "internal text" not in text
+    assert "NT_STATUS" not in text
+    assert "ns1.internal" not in text

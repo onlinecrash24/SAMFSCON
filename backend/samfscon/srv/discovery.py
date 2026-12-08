@@ -204,8 +204,15 @@ def _probe_lsa(result: ServerProbe, lp: Any, creds: Any) -> None:
         pipe = lsa.lsarpc(_binding(result.host), lp, creds)
     except Exception as exc:  # noqa: BLE001 — an unreachable server is the caller's problem
         error = translate(exc)
-        result.notes.append(f"lsarpc: {error.detail or error.message}")
-        logger.info("lsarpc probe of %s failed: %s", result.host, error.message)
+        # The translated message, not the library's own text. The notes go
+        # out in the answer to an unauthenticated request — a *successful*
+        # answer, whenever the other of the two services replied — and the raw
+        # text was the detail that the error handler stopped sending. It is in
+        # the log.
+        result.notes.append(f"lsarpc: {error.message}")
+        logger.info(
+            "lsarpc probe of %s failed: %s (%s)", result.host, error.message, error.detail
+        )
         return
 
     # Reaching the pipe at all means SMB negotiated and the server answered.
@@ -295,7 +302,10 @@ def _probe_srvsvc(result: ServerProbe, lp: Any, creds: Any) -> None:
         info = pipe.NetSrvGetInfo(None, 101)
     except Exception as exc:  # noqa: BLE001 — anonymous srvsvc is often refused
         error = translate(exc)
-        result.notes.append(f"srvsvc: {error.detail or error.message}")
+        result.notes.append(f"srvsvc: {error.message}")
+        logger.info(
+            "srvsvc probe of %s failed: %s (%s)", result.host, error.message, error.detail
+        )
         return
 
     result.reachable = True
@@ -419,8 +429,9 @@ def _reverse_lookup(result: ServerProbe) -> None:
         name, _, _ = socket.gethostbyaddr(result.host.strip("[]"))
     except OSError as exc:
         result.notes.append(
-            f"no reverse DNS record for {result.host}, so the server's name is unknown ({exc})"
+            f"no reverse DNS record for {result.host}, so the server's name is unknown"
         )
+        logger.info("reverse lookup of %s failed: %s", result.host, exc)
         return
 
     name = name.strip().rstrip(".")
