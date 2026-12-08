@@ -55,12 +55,18 @@ Read this before deciding whether something is a vulnerability.
   own.** The sign-in form asks the server what it is, unauthenticated and
   unsigned. A server configured by name is connected to under that name,
   whatever it reports; a realm it reports is used only if the installation
-  already names it (`SAMFSCON_REALM`, a profile, `SAMFSCON_TRUSTED_REALMS`)
-  and is otherwise shown, marked as unverified, for the administrator to
-  confirm.
-- **Options that make the server run a command are never written** —
-  `root preexec`, `preexec`, `magic script`, `admin users` and their kin.
-  SAMFSCON removes one on request and reports one it finds.
+  already names it (`SAMFSCON_REALM`, a profile, `SAMFSCON_TRUSTED_REALMS`).
+  Otherwise it is shown beside an empty realm field, marked as unverified,
+  with a button: it is used only once somebody has taken it or typed it. The
+  realm in `name@REALM` is held to the same list.
+- **Options known to make the server run a command are refused, by name.**
+  That is Samba's own (`root preexec`, `preexec`, `magic script`, `admin
+  users`, `include` and the like), any option whose name contains `command`,
+  `script`, `exec` or `program`, whichever module defines it, and a
+  `vfs objects` entry given as a path instead of a module name. SAMFSCON
+  removes such an option on request and reports one it finds in a share's
+  registry key. It is a rule about names: see "Known and accepted" for what
+  that leaves.
 - **Transport.** SMB3 as the floor, signing enforced; `SAMFSCON_SMB_ENCRYPT=1`
   turns on encryption. `smb.conf` is only ever written through the registry
   (winreg), never through a shell on the server.
@@ -113,18 +119,43 @@ Read this before deciding whether something is a vulnerability.
   reports.** Kerberos needs a name and an address has none, so there is no
   other source. Kerberos still proves that the machine answering is the one
   that name belongs to; what it cannot prove is that it is the machine the
-  address was meant to be. Configure servers by name, and give every profile
-  its realm.
+  address was meant to be. Where the server reports no name, the one from a
+  reverse DNS lookup is used, which is DNS's word and no better. Configure
+  servers by name, and give every profile its realm.
 - **Share options are held to a deny list, not to the catalogue.** An option
-  SAMFSCON does not know is written as sent unless it is one that runs
-  commands, so that a configuration it did not write can still be preserved.
+  SAMFSCON does not know is written as sent unless its name is on the list
+  or matches the rule above, so that a configuration it did not write can
+  still be preserved. An option that runs something under a name the rule
+  does not catch would be written. The rule was built from Samba's
+  documented behaviour and not measured against a server.
+- **`force user = root` and a share path of `/` can be written.** They run
+  nothing, and give root's rights on a share all the same. They are reported
+  in the diagnostics rather than refused.
+- **The diagnostics read a share's registry key.** An option set in
+  `[global]` or in the text `smb.conf` is not seen by the rules that look for
+  command-running options.
 - **A locked, disabled or expired account is told so at sign-in.** An unknown
   account and a wrong password get one answer; these states get their own,
-  because somebody who is locked out needs to know, and the KDC tells anyone
-  who can reach it the same.
+  because somebody who is locked out needs to know. Whoever can reach the
+  sign-in page can therefore learn that an account exists and is in one of
+  those states.
+- **The probe tells an unauthenticated caller what a configured server
+  reports about itself**: its name, domain, realm and version, and whether
+  its realm is settled. The form shows them, and the realm is there to be
+  checked. Only servers the installation names can be asked, unless typed
+  addresses are switched on.
 - **Sign-in attempts are limited per address and per account, not in
   total.** Enough addresses at once can occupy every worker until their
   attempts are answered; each of them is throttled, the sum is not.
+- **The limit per account across all addresses is a trade, and yours to
+  set.** `SAMFSCON_LOGIN_ACCOUNT_MAX_ATTEMPTS` (default 10 per window) has to
+  stay below the domain's lockout threshold, or attempts from several
+  addresses can lock the account in the domain. Whatever it is set to, that
+  many attempts from several addresses close the console to that account
+  name, for everybody, until the window has passed.
+- **The built-in administrator and guest (RID 500 and 501) cannot be deleted
+  and can be changed.** Disabling one or setting its password is allowed: an
+  administrator has to be able to do both.
 - **Logout takes no CSRF token.** The cookie is `SameSite=Strict`, and a
   forged logout signs somebody out.
 - **`style-src` allows inline styles.** Scripts are not: `script-src` is
@@ -148,8 +179,13 @@ re-measured after the fix. The reviews are listed at
 - **December 2026** -- follow-up review by the same party of release 0.3.0
   (commit `2c2d3dc`): the whole backend, the container and its build, and
   the front end's client, sign-in and permission editor. It confirmed the
-  November findings as fixed and reported no critical and no high finding;
-  two medium, seven low and three notes. They were fixed on the development
-  branch on 8 December 2026, one commit per finding, and shipped in 0.3.1;
-  what was accepted instead of changed is listed above. The re-measurement
-  follows that release.
+  November findings as fixed but for one, which it carried forward, and
+  reported no critical and no high finding; two medium, seven low and three
+  notes. They were worked through on the development branch on 8 December
+  2026, one commit per finding, and shipped in 0.3.1.
+- **December 2026, re-measurement** of 0.3.1 (commit `3ae4672`), read and
+  not run: seven of the twelve findings fixed, four fixed in part, the
+  collection of small ones mixed, none unfixed; and three new ones from the
+  fixes themselves, two low and one note. The remainders and the new ones
+  were worked through on the development branch the same day and ship in the
+  release after 0.3.1. What was accepted instead of changed is listed above.
