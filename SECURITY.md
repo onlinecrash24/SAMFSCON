@@ -188,4 +188,10 @@ re-measured after the fix. The reviews are listed at
   collection of small ones mixed, none unfixed; and three new ones from the
   fixes themselves, two low and one note. The remainders and the new ones
   were worked through on the development branch the same day and shipped in
-  0.3.2. What was accepted instead of changed is listed above.
+  0.3.2.
+- **December 2026, second re-measurement** of 0.3.2 (commit `b596a6a`), read
+  and not run: the three new findings fixed, the remainders fixed or accepted
+  as listed above, no new fault from that round's fixes, and one remainder —
+  the path check on `vfs objects` depended on how the option's name was
+  spelled. Fixed on the development branch the same day; it ships in the
+  release after 0.3.2.
