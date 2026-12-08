@@ -53,7 +53,8 @@ except ImportError:  # pragma: no cover
 # before it reaches the KDC.
 # Not with a hyphen in front: the name is an argument to kinit on the fallback
 # path, and one that starts with "-" is an option.
-_PRINCIPAL_RE = re.compile(r"^(?!-)[A-Za-z0-9._\-$ ]{1,256}$")
+# \Z rather than $, which would let a name end in a line break.
+_PRINCIPAL_RE = re.compile(r"^(?!-)[A-Za-z0-9._\-$ ]{1,256}\Z")
 _KLIST_EXPIRY_RE = re.compile(
     r"^\s*(\d{2}/\d{2}/\d{2,4}|\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s+"
     r"(\d{2}/\d{2}/\d{2,4}|\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s+krbtgt/",

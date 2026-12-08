@@ -121,6 +121,28 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
     default_realm = target.realm if target.uses_kerberos else (target.netbios_name or "")
     try:
         principal = kerberos.parse_principal(payload.username, default_realm or "")
+        # `name@REALM` picks the realm the ticket is asked for, and that is
+        # where the KDC is looked up. Its shape was checked; which realm it is
+        # was not, so anybody at the sign-in page could have the container
+        # search DNS for, and talk to, the KDC of a realm of their choosing —
+        # the thing the realm rules for profiles and for the probe exist to
+        # stop, by the one door they did not cover. It has to be the server's
+        # own realm, or one this installation names. An account from a trusted
+        # domain signs in once that domain is in SAMFSCON_TRUSTED_REALMS.
+        if (
+            target.uses_kerberos
+            and principal.realm != (target.realm or "").upper()
+            and not targets.realm_is_known(settings, principal.realm)
+        ):
+            raise AuthenticationError(
+                "This realm is not one this installation signs in to.",
+                code="realm_not_allowed",
+                hint=(
+                    "Sign in with an account of the server's own realm, or "
+                    "name the other realm in SAMFSCON_TRUSTED_REALMS."
+                ),
+                context={"realm": principal.realm},
+            )
         # Checked and counted in one step, before the await below. Requests
         # sent together used to pass a check-only gate side by side.
         throttle.reserve_account(principal.username, address)

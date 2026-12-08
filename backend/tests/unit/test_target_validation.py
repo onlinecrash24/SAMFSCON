@@ -398,3 +398,25 @@ def test_realms_people_really_type_are_accepted(name: str, realm: str) -> None:
     from samfscon.auth.kerberos import parse_principal
 
     assert parse_principal(name, "EXAMPLE.LAN").realm == realm
+
+
+@pytest.mark.parametrize("name", ["a@b@c", "x@EXAMPLE.LAN@"])
+def test_the_part_after_the_at_sign_holds_no_at_sign(name: str) -> None:
+    from samfscon.auth.kerberos import parse_principal
+    from samfscon.core.errors import AuthenticationError
+
+    with pytest.raises(AuthenticationError):
+        parse_principal(name, "EXAMPLE.LAN")
+
+
+def test_a_trailing_line_break_does_not_slip_past_a_name_check(tmp_path) -> None:
+    """`$` matches before a final line break. Every caller strips first, so
+    nothing came of it; the patterns no longer rely on that."""
+    from samfscon.auth import kerberos, krb5conf
+    from samfscon.srv import target
+
+    assert target._DNS_NAME_RE.match("EXAMPLE.LAN\n") is None
+    assert target._HOST_NAME_RE.match("fs1.example.lan\n") is None
+    assert target._NETBIOS_RE.match("FS1\n") is None
+    assert krb5conf._SAFE_NAME.match("EXAMPLE.LAN\n") is None
+    assert kerberos._PRINCIPAL_RE.match("admin\n") is None

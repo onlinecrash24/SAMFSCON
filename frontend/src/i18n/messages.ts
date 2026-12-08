@@ -858,6 +858,9 @@ export const de = {
   'error.realm_unconfirmed': 'Der Server nennt einen Kerberos-Realm, den diese Installation nicht kennt.',
   'error.realm_unconfirmed.hint':
     'Der Realm stammt aus einer Abfrage ohne Anmeldung und bestimmt, wohin die Anmeldung geht. Im Anmeldeformular eintragen und damit bestätigen, oder einmal festlegen: im Serverprofil, in SAMFSCON_REALM oder in SAMFSCON_TRUSTED_REALMS.',
+  'error.realm_not_allowed': 'An diesem Realm meldet diese Installation nicht an.',
+  'error.realm_not_allowed.hint':
+    'Mit einem Konto aus dem Realm des Servers anmelden, oder den anderen Realm in SAMFSCON_TRUSTED_REALMS eintragen.',
   'error.missing_realm': 'Für diesen Server ist kein Kerberos-Realm bekannt.',
   'error.missing_realm.hint': 'Den Realm eintragen oder sich als benutzer@REALM anmelden.',
   'error.no_realm': 'Der Fileserver hat keinen Kerberos-Realm genannt.',
@@ -1776,6 +1779,9 @@ export const en: Record<MessageKey, string> = {
   'error.realm_unconfirmed': 'The server names a Kerberos realm this installation does not know.',
   'error.realm_unconfirmed.hint':
     'The realm came from an unauthenticated query, and it decides where the sign-in is sent. Enter it in the sign-in form to confirm it, or name it once: in the server profile, in SAMFSCON_REALM or in SAMFSCON_TRUSTED_REALMS.',
+  'error.realm_not_allowed': 'This realm is not one this installation signs in to.',
+  'error.realm_not_allowed.hint':
+    'Sign in with an account of the server’s own realm, or name the other realm in SAMFSCON_TRUSTED_REALMS.',
   'error.missing_realm': 'No Kerberos realm is known for this server.',
   'error.missing_realm.hint': 'Enter the realm, or sign in as user@REALM.',
   'error.no_realm': 'The file server named no Kerberos realm.',

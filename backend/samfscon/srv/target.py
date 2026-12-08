@@ -36,14 +36,19 @@ from samfscon.core.errors import InvalidRequest
 # way of RFC 4120 §6.1), and nothing of that alphabet can open a line, close a
 # block, start a comment or make an assignment.
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
-_DNS_NAME_RE = re.compile(rf"^{_LABEL}(?:\.{_LABEL})*$")
+_DNS_NAME_RE = re.compile(rf"^{_LABEL}(?:\.{_LABEL})*\Z")
 # 253 is the length of a domain name in presentation form (RFC 1035 §2.3.4 as
 # 255 octets, which is 253 characters once the length bytes are accounted for).
 _MAX_NAME = 253
 
+# Every pattern here ends in \Z and not in $. A $ also matches just before a
+# trailing line break, so "EXAMPLE.LAN\n" satisfied a pattern written to keep
+# line breaks out. Each caller strips first, which is why nothing came of it;
+# a check should not depend on its callers for the one thing it is for.
+#
 # NetBIOS, which is a different alphabet and a much shorter one: 15 characters,
 # no dots. Checked for the same reason — it reaches smb.conf-shaped settings.
-_NETBIOS_RE = re.compile(r"^[A-Za-z0-9!@#$%^()\-'{}.~_]{1,15}$")
+_NETBIOS_RE = re.compile(r"^[A-Za-z0-9!@#$%^()\-'{}.~_]{1,15}\Z")
 
 
 # A host is where the connection goes, and it is written into the DCE/RPC
@@ -52,7 +57,7 @@ _NETBIOS_RE = re.compile(r"^[A-Za-z0-9!@#$%^()\-'{}.~_]{1,15}$")
 # Looser than a realm by one character: machines named with an underscore exist
 # and resolve, whatever RFC 1035 says about them.
 _HOST_LABEL = r"[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?"
-_HOST_NAME_RE = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*$")
+_HOST_NAME_RE = re.compile(rf"^{_HOST_LABEL}(?:\.{_HOST_LABEL})*\Z")
 
 
 def is_host(value: str | None) -> bool:
@@ -122,7 +127,9 @@ def is_account_qualifier(value: str | None) -> bool:
     standalone one — so either shape, and nothing outside both.
     """
     text = (value or "").strip()
-    if not text or len(text) > _MAX_NAME:
+    # The NetBIOS alphabet has an @ in it, and this is the part after one:
+    # `a@b@c` would otherwise be the account `a` in the "realm" `B@C`.
+    if not text or len(text) > _MAX_NAME or "@" in text:
         return False
     return bool(_DNS_NAME_RE.match(text)) or bool(_NETBIOS_RE.match(text))
 

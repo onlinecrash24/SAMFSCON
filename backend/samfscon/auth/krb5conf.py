@@ -37,7 +37,9 @@ DEFAULT_RENEW_LIFETIME = "7d"
 # value of this shape cannot open a line, close a block, start a comment or
 # make an assignment, which is the whole of what could go wrong here.
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
-_SAFE_NAME = re.compile(rf"^{_LABEL}(?:\.{_LABEL})*$")
+# \Z, not $: a $ matches before a trailing line break, and a line break is
+# exactly what this pattern is here to keep out of the file.
+_SAFE_NAME = re.compile(rf"^{_LABEL}(?:\.{_LABEL})*\Z")
 
 
 def _usable(value: str, what: str, *, allow_address: bool = False) -> bool:

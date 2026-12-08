@@ -388,3 +388,76 @@ def test_signing_in_again_ends_the_session_the_cookie_named(
             assert type(gone.value).__name__ == "SessionExpired"
     finally:
         reset_auth_state()
+
+
+# ---------------------------------------------------------------------------
+# The realm in the user name
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def kdc_calls(kerberos_refuses, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The realm of every ticket request that got as far as the KDC."""
+    from samfscon.auth import kerberos
+    from samfscon.core.errors import AuthenticationError
+
+    arrange, _recorded = kerberos_refuses
+    arrange("unused")
+    asked: list[str] = []
+
+    def refuse(principal, *_args, **_kwargs):
+        asked.append(principal.realm)
+        raise AuthenticationError("Wrong password.", code="invalid_credentials")
+
+    monkeypatch.setattr(kerberos, "acquire_ticket", refuse)
+    return asked
+
+
+def as_user(client: TestClient, username: str):
+    return client.post(
+        "/api/v1/auth/login",
+        json={"username": username, "password": "x", "server": "fs1.example.lan"},
+    )
+
+
+def test_a_realm_in_the_user_name_cannot_send_the_request_elsewhere(
+    client: TestClient, kdc_calls: list[str]
+) -> None:
+    """`name@REALM` chose the realm the ticket was asked for, and so which KDC
+    the container looked up and spoke to — for anybody at the sign-in page,
+    with every switch closed."""
+    response = as_user(client, "admin@ATTACKER.EXAMPLE")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "realm_not_allowed"
+    assert kdc_calls == []
+
+
+def test_the_servers_own_realm_may_be_spelled_out(
+    client: TestClient, kdc_calls: list[str]
+) -> None:
+    as_user(client, "admin@example.lan")
+    assert kdc_calls == ["EXAMPLE.LAN"]
+
+
+def test_a_trusted_realm_may_sign_in(
+    client: TestClient, kdc_calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from samfscon.config import get_settings
+
+    monkeypatch.setenv("SAMFSCON_TRUSTED_REALMS", "partner.example")
+    get_settings.cache_clear()
+
+    as_user(client, "admin@PARTNER.EXAMPLE")
+    assert kdc_calls == ["PARTNER.EXAMPLE"]
+
+
+def test_a_refused_realm_does_not_count_against_the_account(
+    client: TestClient, kdc_calls: list[str]
+) -> None:
+    """Or naming a foreign realm would be a way to use up somebody's attempts."""
+    throttle = get_throttle()
+    for _ in range(3):
+        as_user(client, "admin@ATTACKER.EXAMPLE")
+
+    assert not any(key.startswith("user:admin") for key in throttle._failures)
