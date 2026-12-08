@@ -51,7 +51,9 @@ except ImportError:  # pragma: no cover
 
 # Anything else is not a valid sAMAccountName / UPN local part and is rejected
 # before it reaches the KDC.
-_PRINCIPAL_RE = re.compile(r"^[A-Za-z0-9._\-$ ]{1,256}$")
+# Not with a hyphen in front: the name is an argument to kinit on the fallback
+# path, and one that starts with "-" is an option.
+_PRINCIPAL_RE = re.compile(r"^(?!-)[A-Za-z0-9._\-$ ]{1,256}$")
 _KLIST_EXPIRY_RE = re.compile(
     r"^\s*(\d{2}/\d{2}/\d{2,4}|\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s+"
     r"(\d{2}/\d{2}/\d{2,4}|\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s+krbtgt/",
@@ -244,7 +246,9 @@ def _acquire_via_kinit(principal: Principal, password: str, ccache: Path) -> Non
 
     try:
         result = subprocess.run(
-            ["kinit", "-f", "-r", "7d", principal.full],
+            # "--" ends the options, so the principal is a principal whatever
+            # it looks like.
+            ["kinit", "-f", "-r", "7d", "--", principal.full],
             input=password.encode("utf-8") + b"\n",
             capture_output=True,
             env=env,
