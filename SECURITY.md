@@ -150,6 +150,6 @@ re-measured after the fix. The reviews are listed at
   the front end's client, sign-in and permission editor. It confirmed the
   November findings as fixed and reported no critical and no high finding;
   two medium, seven low and three notes. They were fixed on the development
-  branch on 8 December 2026, one commit per finding, and ship in the release
-  after 0.3.0; what was accepted instead of changed is listed above. The
-  re-measurement follows that release.
+  branch on 8 December 2026, one commit per finding, and shipped in 0.3.1;
+  what was accepted instead of changed is listed above. The re-measurement
+  follows that release.
