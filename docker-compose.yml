@@ -104,9 +104,13 @@ services:
       SAMFSCON_TICKET_LIFETIME: "10h"
       SAMFSCON_RENEW_LIFETIME: "7d"
       SAMFSCON_SESSION_IDLE_MINUTES: "60"
-      # Failed sign-ins per account before SAMFSCON stops forwarding attempts to
-      # the server. Protects against triggering account lockout through the web
-      # form.
+      # Sign-in attempts before SAMFSCON stops forwarding them to the server:
+      # this many per address, and per account from one address, within the
+      # window below. Across all addresses an account gets four times as many
+      # — keep that product below the domain's own lockout threshold, or
+      # guesses spread over many addresses can still lock the account there.
+      # An attempt counts when it starts, so a burst sent at once is held to
+      # the same limit; a successful sign-in gives its own count back.
       SAMFSCON_LOGIN_MAX_ATTEMPTS: "5"
       SAMFSCON_LOGIN_LOCKOUT_MINUTES: "5"
 

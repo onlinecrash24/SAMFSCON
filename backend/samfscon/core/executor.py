@@ -175,7 +175,7 @@ class ExecutorRegistry:
                     "Too many concurrent sessions.",
                     code="too_many_sessions",
                     status_code=503,
-                    hint="Wait for other sessions to expire or raise SAMFSCON_MAX_SESSIONS.",
+                    hint="Wait for other sessions to end.",
                 )
             worker = SessionWorker(session_id, self.default_timeout)
             self._workers[session_id] = worker

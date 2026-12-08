@@ -72,9 +72,10 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
     address = client_ip(request)
 
     # Before the worker and before the probe: a caller already over the limit
-    # costs nothing. The account half of the check follows once there is an
-    # account name, which needs the target resolved first.
-    throttle.check_address(address)
+    # costs nothing. This counts the attempt as well as checking it — see
+    # LoginThrottle for why the two may not be apart. The account half follows
+    # once there is an account name, which needs the target resolved first.
+    throttle.reserve_address(address)
 
     session_id = store.new_id()
     registry = get_registry()
@@ -85,13 +86,9 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
         registry.drop(session_id)
         if ccache is not None:
             kerberos.destroy_ticket(ccache)
-        if principal_name:
-            throttle.record_failure(principal_name, address)
-        else:
-            # Failed before there was an account to name — resolving the
-            # target. Counted against the address, or repeated probes of
-            # arbitrary hosts would never meet the throttle at all.
-            throttle.record_address_failure(address)
+        # Nothing to count here: the attempt was counted when it was reserved,
+        # against the address at the top and against the account before the
+        # KDC was asked.
         audit.record(
             action="auth.login",
             actor=principal_name,
@@ -122,13 +119,14 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
     # member with the realm. Either way this is what an unqualified user name
     # gets completed to.
     default_realm = target.realm if target.uses_kerberos else (target.netbios_name or "")
-    principal = kerberos.parse_principal(payload.username, default_realm or "")
-
     try:
-        throttle.check(principal.username, address)
-    except SamfsconError as exc:
+        principal = kerberos.parse_principal(payload.username, default_realm or "")
+        # Checked and counted in one step, before the await below. Requests
+        # sent together used to pass a check-only gate side by side.
+        throttle.reserve_account(principal.username, address)
+    except SamfsconError:
         registry.drop(session_id)
-        raise exc
+        raise
 
     secret: SessionSecret | None = None
     if target.uses_kerberos:
@@ -185,7 +183,6 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
         )
     except SamfsconError as exc:
         store.drop(session_id, reason="connect_failed")
-        throttle.record_failure(principal.username, address)
         audit.record(
             action="auth.login",
             actor=principal.full,

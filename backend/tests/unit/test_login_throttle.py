@@ -54,32 +54,100 @@ def sign_in(client: TestClient, server: str = "fs1.example.lan"):
 # ---------------------------------------------------------------------------
 
 
+def _refused(call) -> bool:
+    try:
+        call()
+    except Exception as exc:  # noqa: BLE001 — the code is what is asserted
+        assert getattr(exc, "code", None) == "login_throttled"
+        return True
+    return False
+
+
 def test_an_address_over_the_limit_is_refused_on_its_own() -> None:
     throttle = LoginThrottle(max_attempts=2, lockout_minutes=5)
-    throttle.record_address_failure("10.0.0.9")
-    throttle.record_address_failure("10.0.0.9")
+    throttle.reserve_address("10.0.0.9")
+    throttle.reserve_address("10.0.0.9")
 
-    with pytest.raises(Exception) as raised:
-        throttle.check_address("10.0.0.9")
-    assert getattr(raised.value, "code", None) == "login_throttled"
+    assert _refused(lambda: throttle.reserve_address("10.0.0.9"))
 
 
 def test_another_address_is_not_affected() -> None:
     throttle = LoginThrottle(max_attempts=2, lockout_minutes=5)
-    throttle.record_address_failure("10.0.0.9")
-    throttle.record_address_failure("10.0.0.9")
-    throttle.check_address("10.0.0.10")
+    throttle.reserve_address("10.0.0.9")
+    throttle.reserve_address("10.0.0.9")
+    throttle.reserve_address("10.0.0.10")
 
 
-def test_an_address_failure_counts_towards_the_full_check() -> None:
-    """One counter per address, whichever stage the failure happened at."""
+def test_an_attempt_is_counted_when_it_starts() -> None:
+    """The whole point: nothing has to fail first for the next one to be seen."""
+    throttle = LoginThrottle(max_attempts=3, lockout_minutes=5)
+    for _ in range(3):
+        throttle.reserve_account("alice", "10.0.0.9")
+
+    assert _refused(lambda: throttle.reserve_account("alice", "10.0.0.9"))
+
+
+def test_a_refusal_counts_nothing() -> None:
+    """Otherwise knocking on a closed door would keep it closed for ever, and a
+    refused account attempt would still use up the account-wide budget."""
+    throttle = LoginThrottle(max_attempts=1, lockout_minutes=5)
+    throttle.reserve_account("alice", "10.0.0.9")
+    for _ in range(10):
+        assert _refused(lambda: throttle.reserve_account("alice", "10.0.0.9"))
+
+    # The account-wide counter saw one attempt, not eleven.
+    for address in ("10.0.0.10", "10.0.0.11", "10.0.0.12"):
+        throttle.reserve_account("alice", address)
+    assert _refused(lambda: throttle.reserve_account("alice", "10.0.0.13"))
+
+
+def test_failures_from_one_address_do_not_close_the_account_elsewhere() -> None:
+    """Five wrong passwords from anywhere used to lock the name for everyone,
+    which made the throttle a way to keep an administrator out."""
     throttle = LoginThrottle(max_attempts=2, lockout_minutes=5)
-    throttle.record_address_failure("10.0.0.9")
-    throttle.record_failure("alice", "10.0.0.9")
+    throttle.reserve_account("admin", "10.0.0.9")
+    throttle.reserve_account("admin", "10.0.0.9")
+    assert _refused(lambda: throttle.reserve_account("admin", "10.0.0.9"))
 
-    with pytest.raises(Exception) as raised:
-        throttle.check("bob", "10.0.0.9")
-    assert getattr(raised.value, "code", None) == "login_throttled"
+    throttle.reserve_account("admin", "10.0.0.10")
+
+
+def test_an_account_has_a_limit_across_all_addresses() -> None:
+    """Higher than the per-address one, and it is the one that protects the
+    account on the server from guesses spread over many addresses."""
+    throttle = LoginThrottle(max_attempts=2, lockout_minutes=5)
+    limit = 2 * LoginThrottle.ACCOUNT_WIDE_FACTOR
+    for index in range(limit):
+        throttle.reserve_account("admin", f"10.0.1.{index}")
+
+    assert _refused(lambda: throttle.reserve_account("admin", "10.0.2.1"))
+
+
+def test_success_clears_the_account_and_not_the_address() -> None:
+    """A valid account of one's own must not be a reset button for guessing at
+    somebody else's."""
+    throttle = LoginThrottle(max_attempts=3, lockout_minutes=5)
+    for _ in range(2):
+        throttle.reserve_address("10.0.0.9")
+        throttle.reserve_account("victim", "10.0.0.9")
+
+    # The attacker signs in as themselves, successfully.
+    throttle.reserve_address("10.0.0.9")
+    throttle.reserve_account("mallory", "10.0.0.9")
+    throttle.record_success("mallory", "10.0.0.9")
+
+    # Two guesses are still on the address; the third closes it.
+    throttle.reserve_address("10.0.0.9")
+    assert _refused(lambda: throttle.reserve_address("10.0.0.9"))
+
+
+def test_success_gives_back_its_own_reservation() -> None:
+    """Signing in and out all morning is not a string of failures."""
+    throttle = LoginThrottle(max_attempts=2, lockout_minutes=5)
+    for _ in range(10):
+        throttle.reserve_address("10.0.0.9")
+        throttle.reserve_account("admin", "10.0.0.9")
+        throttle.record_success("admin", "10.0.0.9")
 
 
 # ---------------------------------------------------------------------------
@@ -184,3 +252,62 @@ def test_the_real_cause_still_reaches_the_audit_log(client: TestClient, kerberos
 
     sign_in(client)
     assert any(entry.get("error_code") == "kerberos_principal_unknown" for entry in recorded)
+
+
+# ---------------------------------------------------------------------------
+# Attempts sent together
+# ---------------------------------------------------------------------------
+
+
+def test_parallel_attempts_do_not_all_reach_the_kdc(
+    kerberos_refuses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Twenty at once for one account, against a KDC that takes its time.
+
+    Checked before and counted after, with an await between, every one of them
+    saw a counter of zero. The limit is what may reach the KDC, however the
+    requests are timed.
+    """
+    import asyncio
+    import time
+
+    import httpx
+
+    from samfscon.auth import kerberos
+    from samfscon.core.errors import AuthenticationError
+
+    arrange, _recorded = kerberos_refuses
+    arrange("unused")
+    reached: list[float] = []
+
+    def slow_refusal(*_args, **_kwargs):
+        reached.append(time.monotonic())
+        time.sleep(0.2)
+        raise AuthenticationError("Wrong password.", code="invalid_credentials")
+
+    monkeypatch.setattr(kerberos, "acquire_ticket", slow_refusal)
+    reset_auth_state()
+    limit = get_throttle().max_attempts
+
+    async def burst() -> list[int]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="https://test") as http:
+            responses = await asyncio.gather(
+                *(
+                    http.post(
+                        "/api/v1/auth/login",
+                        json={"username": "admin", "password": "x", "server": "fs1.example.lan"},
+                    )
+                    for _ in range(20)
+                )
+            )
+        return [response.status_code for response in responses]
+
+    try:
+        statuses = asyncio.run(burst())
+    finally:
+        reset_auth_state()
+
+    assert len(reached) == limit, f"{len(reached)} attempts reached the KDC"
+    assert statuses.count(401) == limit
+    assert statuses.count(429) == 20 - limit

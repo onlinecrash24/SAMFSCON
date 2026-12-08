@@ -232,11 +232,38 @@ class LoginThrottle:
     """Stops repeated failures before they reach the server.
 
     Without this, the sign-in form would be a convenient way to lock out every
-    account the server knows. Accounts and source addresses are counted
-    separately, so an attacker from one address cannot lock an administrator
-    out from a different one — the account counter still protects the accounts,
-    but the address counter is what usually trips first.
+    account the server knows.
+
+    **An attempt is counted when it starts, not when it has failed.** The
+    earlier version checked first and counted after the KDC had answered, with
+    an ``await`` in between. Requests sent together all saw a counter of zero
+    and all reached the KDC — as many wrong passwords in one burst as there
+    were workers, which is exactly the lockout this class promises to prevent.
+    So :meth:`reserve_address` and :meth:`reserve_account` check and count in
+    one step under one lock, and a successful sign-in gives its own reservation
+    back.
+
+    Three counters:
+
+    * per **address** — every attempt from it, whichever account and whichever
+      stage it failed at;
+    * per **account and address** — the same limit. Keyed on the pair so that
+      failures from one address do not close the console to that account from
+      every other; the administrator at their own desk is not locked out by
+      somebody guessing from elsewhere;
+    * per **account**, across all addresses, at a higher limit. That one is
+      for the account on the server rather than for the console: guesses
+      spread over many addresses still stop before they add up to the domain's
+      own lockout threshold.
+
+    Success clears the account's counters and takes back the one reservation
+    it made on the address. It does not clear the address: somebody with one
+    valid account could otherwise sign in between guesses at another account
+    and never be slowed.
     """
+
+    # The across-all-addresses limit, as a multiple of the per-address one.
+    ACCOUNT_WIDE_FACTOR = 4
 
     def __init__(self, max_attempts: int = 5, lockout_minutes: int = 5) -> None:
         self.max_attempts = max_attempts
@@ -254,33 +281,41 @@ class LoginThrottle:
         """
         return self.max_attempts > 0 and self.lockout > timedelta(0)
 
-    def _keys(self, username: str, client_ip: str | None) -> list[str]:
-        keys = [f"user:{username.lower()}"]
-        if client_ip:
-            keys.append(f"ip:{client_ip}")
-        return keys
+    @staticmethod
+    def _address_key(client_ip: str | None) -> str:
+        return f"ip:{client_ip or '-'}"
 
-    def check_address(self, client_ip: str | None) -> None:
-        """The address alone, before anything else happens.
+    def _account_keys(self, username: str, client_ip: str | None) -> list[tuple[str, int]]:
+        name = username.lower()
+        return [
+            (f"user:{name}|{self._address_key(client_ip)}", self.max_attempts),
+            (f"user:{name}", self.max_attempts * self.ACCOUNT_WIDE_FACTOR),
+        ]
 
-        Sign-in resolves its target first, and resolving may probe the network
-        — an unauthenticated SMB and LSA exchange with whatever host the form
-        named. The full check needs the account name, which only exists after
-        that. So the address is checked on its own, first, and a caller already
-        over the limit costs nothing: no worker, no probe.
+    def reserve_address(self, client_ip: str | None) -> None:
+        """Count one attempt from *client_ip*, or refuse it. First thing done.
+
+        Sign-in resolves its target before it has an account name, and
+        resolving may probe the network — an unauthenticated SMB and LSA
+        exchange with whatever host the form named. A caller already over the
+        limit therefore costs nothing: no worker, no probe. And because the
+        attempt is counted here, one that fails at resolution is counted
+        without anybody having to remember to.
         """
-        if client_ip:
-            self._check_keys([f"ip:{client_ip}"])
+        self._reserve([(self._address_key(client_ip), self.max_attempts)])
 
-    def check(self, username: str, client_ip: str | None = None) -> None:
-        self._check_keys(self._keys(username, client_ip))
+    def reserve_account(self, username: str, client_ip: str | None = None) -> None:
+        """Count one attempt at *username*, or refuse it. Before the KDC is asked."""
+        self._reserve(self._account_keys(username, client_ip))
 
-    def _check_keys(self, keys: list[str]) -> None:
+    def _reserve(self, keys: list[tuple[str, int]]) -> None:
         if not self.enabled:
             return
         now = _now()
         with self._lock:
-            for key in keys:
+            # All checked before any is counted: a refusal must not have
+            # counted half of itself.
+            for key, limit in keys:
                 entry = self._failures.get(key)
                 if entry is None:
                     continue
@@ -288,7 +323,7 @@ class LoginThrottle:
                 if now - last > self.lockout:
                     del self._failures[key]
                     continue
-                if count >= self.max_attempts:
+                if count >= limit:
                     remaining = int((self.lockout - (now - last)).total_seconds())
                     raise AuthenticationError(
                         "Too many failed sign-in attempts.",
@@ -300,36 +335,23 @@ class LoginThrottle:
                         ),
                         context={"retry_after_seconds": max(remaining, 1)},
                     )
-
-    def record_address_failure(self, client_ip: str | None) -> None:
-        """A failure that happened before there was an account to name.
-
-        Resolving the target fails with no user name in hand — an unknown host,
-        a probe refused — and those failures were not counted at all, so the
-        sign-in form could be used to make this container probe host after host
-        without ever meeting the throttle. They count against the address.
-        """
-        if client_ip:
-            self._record_keys([f"ip:{client_ip}"])
-
-    def record_failure(self, username: str, client_ip: str | None = None) -> None:
-        self._record_keys(self._keys(username, client_ip))
-
-    def _record_keys(self, keys: list[str]) -> None:
-        if not self.enabled:
-            return
-        now = _now()
-        with self._lock:
-            for key in keys:
-                count, last = self._failures.get(key, (0, now))
-                if now - last > self.lockout:
-                    count = 0
+            for key, _limit in keys:
+                count, _last = self._failures.get(key, (0, now))
                 self._failures[key] = (count + 1, now)
 
     def record_success(self, username: str, client_ip: str | None = None) -> None:
         with self._lock:
-            for key in self._keys(username, client_ip):
+            for key, _limit in self._account_keys(username, client_ip):
                 self._failures.pop(key, None)
+            # The reservation this sign-in made, and nothing more.
+            address = self._address_key(client_ip)
+            entry = self._failures.get(address)
+            if entry is not None:
+                count, last = entry
+                if count <= 1:
+                    del self._failures[address]
+                else:
+                    self._failures[address] = (count - 1, last)
 
 
 _store: SessionStore | None = None
