@@ -14,6 +14,35 @@ release.
 
 ---
 
+## 0.3.3 — 2026-12-08
+
+One fix, from the reviewer's second re-measurement. It found everything in
+0.3.2 fixed or accepted as documented, no new fault from that round, and one
+remainder. Nothing else changed; there is nothing to read before upgrading.
+
+**R-1.** 0.3.2 refused a `vfs objects` entry given as a path, because Samba
+loads such a module from that file. The check stood behind a lookup of the
+option's name as it was written. Samba compares option names without regard
+to case or white space, and `vfs object` is a synonym: sent as `vfsobjects`,
+`vfs  objects` or `vfs object`, the option was unknown to this console,
+written as sent with a path in it, and read by the server as `vfs objects`.
+
+Every option is now looked up in the form Samba compares it in, with that
+synonym, and written under the catalogue's own spelling. That is wider than
+the one check: whatever the catalogue checks about an option's value now
+applies to every spelling of its name, where a respaced name used to skip
+all of it. The diagnostics find a stored `vfs objects` key the same way.
+
+**Not verified.** Nothing was run against a file server. That Samba reads
+these spellings as one option is assumed, not measured — by this fix, and by
+the deny list beside it since 0.3.1. Only the one synonym is known to the
+lookup; Samba has others, and under those an option's value is still not
+checked against the catalogue. None of them is known to matter for more than
+that, and the list was not looked up. The reviewer has not yet seen this
+release.
+
+---
+
 ## 0.3.2 — 2026-12-08
 
 A second security release, one day after the first. The reviewer re-measured
