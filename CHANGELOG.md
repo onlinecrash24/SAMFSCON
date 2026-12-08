@@ -14,6 +14,94 @@ release.
 
 ---
 
+## 0.3.1 — 2026-12-08
+
+A security release. The reviewer who went through the code in November came
+back for 0.3.0 as released and reported two medium findings, seven low ones
+and three notes; no critical and no high one. All of them are dealt
+with here, one commit per finding. Nothing was added.
+
+**Read this before upgrading.** Four things behave differently.
+
+- A server without a configured realm may ask you to confirm one. The sign-in
+  form learns the realm from an unauthenticated query, and that answer is no
+  longer followed on its own: unless the installation names the realm —
+  `SAMFSCON_REALM`, the `realm` of a profile, or the new
+  `SAMFSCON_TRUSTED_REALMS` — the form shows it, marked as unverified, for you
+  to confirm. Give every profile its realm and the question goes away.
+- A server configured by name is connected to under that name. Until now the
+  name the server reported about itself won.
+- Clearing a risky server setting asks for confirmation, as setting it does.
+- The HTTP API's `apply_to_children` is called `protected`, which is what it
+  did. The API is internal; this matters only to a client of your own.
+
+**Security review, December 2026.** Ronald Wiesinger - IT-Services (rowie.at)
+reviewed release 0.3.0, commit 2c2d3dc, confirmed the November findings as
+fixed, and reported:
+
+- F-1, medium. With typed server addresses switched off, the unauthenticated
+  probe still connected to any host, as long as the request also carried the
+  id of some profile. A profile id now names the host; it does not license
+  another.
+- F-2, medium. The answer to that probe — anonymous and unsigned — chose the
+  Kerberos realm the sign-in was sent to and the server name the session was
+  built on. A taken-over server, or anybody between the container and it,
+  could have the password-derived ticket request sent to a realm of their own,
+  or the administrator's session built to another machine under the label of
+  the chosen profile. See the first two points above.
+- F-3. The realm in the request replaced the configured one of the default
+  server, and the realm behind the @ of a user name, the host and the server's
+  reported names were not checked for their shape. They are.
+- F-4. The sign-in throttle counted an attempt after the KDC had answered, so
+  attempts sent together all passed it: twenty of twenty reached the KDC. An
+  attempt is counted when it starts. The account counter is per account and
+  address, with a second, higher one per account; a successful sign-in no
+  longer clears the address.
+- F-5. Audit entries recorded that a share, a permission or a group had been
+  changed and not what the change was. They carry it now, and what was asked
+  for is recorded before the write, so a failed one leaves it behind.
+- F-6. The API wrote any share option it was sent, `root preexec` included.
+  Options that make the server run a command are refused; removing one is
+  allowed, and the diagnostics report one that is there. Changing and deleting
+  a share apply the name rule creating one applies. Deleting a share defined
+  in the text smb.conf reported success and deleted nothing; it is refused.
+- F-7. The permission editor read object and callback deny entries as allow,
+  lost conditional entries, and on save rewrote entries it had not understood
+  from the part it had. Such an entry is shown, cannot be changed in place,
+  and is written back exactly as it arrived.
+- F-8. With `SAMFSCON_REALM` set, every Kerberos sign-in failed with an
+  internal error: the code read a settings field that does not exist. Present
+  since the first commit.
+- F-9. The image built the project with a setuptools fetched from PyPI
+  unpinned and unhashed. The build tools have a hashed lock, the build cannot
+  download, and the tools are removed afterwards. The frontend stage requires
+  its lock file. The workflow's token is read-only unless a job asks for more.
+- F-10 to F-12, notes. No raw library error text and no realm or workgroup
+  before sign-in. The kinit fallback cannot take a user name for an option.
+  The LSA policy handle is cached per access mask. The built-in administrator
+  and guest are protected by RID, not only by name. Signing in again ends the
+  session the browser had.
+
+What was looked at and deliberately left is in SECURITY.md under "Known and
+accepted": a server configured by address still takes its name from the
+server, share options are held to a deny list rather than the catalogue, a
+locked or expired account is still told so at sign-in, there is no total cap
+on sign-ins in progress, logout takes no CSRF token, and inline styles are
+allowed.
+
+**Not verified.** None of this was run against a file server. Every fix has a
+test that failed before it and passes after it, against stand-ins for the
+server and the KDC. Two things the reviewer marked as unconfirmed were
+measured — the failure with a configured realm, and pip fetching its build
+backend — and four were not, because the fixes do not depend on the answer:
+whether libkrb5 would have found a foreign realm's KDC over DNS, whether a
+server refuses `global` as a share name, how often a server spells a
+descriptor in the forms the editor mishandled, and whether the kinit fallback
+is ever reached in this image. The reviewer's re-measurement of this release
+is still to come.
+
+---
+
 ## 0.3.0 — 2026-12-06
 
 Three consoles that were placeholders in 0.2.0 are built, and an external
