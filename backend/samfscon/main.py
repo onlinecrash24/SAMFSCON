@@ -128,7 +128,17 @@ app.include_router(api_router)
 async def handle_samfscon_error(request: Request, exc: SamfsconError) -> JSONResponse:
     if exc.status_code >= 500:
         logger.error("%s: %s", exc.code, exc.detail or exc.message)
-    return JSONResponse(status_code=exc.status_code, content={"error": exc.to_dict()})
+    payload = exc.to_dict()
+    # `detail` is the raw text of whatever the Samba or Kerberos layer raised.
+    # It helps somebody who is signed in and looking at their own server. On
+    # the routes that answer before sign-in — the probe, the sign-in itself —
+    # it told anybody who asked what a host of their choosing had answered, in
+    # the library's own words. So it goes out only with a session; without
+    # one it goes to the log, where the operator can still find it.
+    signed_in = getattr(request.state, "session", None) is not None
+    if "detail" in payload and not (signed_in or get_settings().dev_mode):
+        logger.info("%s on %s: %s", exc.code, request.url.path, payload.pop("detail"))
+    return JSONResponse(status_code=exc.status_code, content={"error": payload})
 
 
 @app.exception_handler(RequestValidationError)

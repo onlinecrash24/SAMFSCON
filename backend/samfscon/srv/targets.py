@@ -54,7 +54,10 @@ def describe_profiles(settings: Settings) -> dict[str, Any]:
     """Server list for the sign-in form.
 
     Answers before anyone has authenticated, so it carries only what the form
-    needs to draw itself — never a path from the container's file system.
+    needs to draw itself — never a path from the container's file system, and
+    not the realm or the workgroup. Those were removed from /info for
+    describing the deployment to anybody who asked, and were still here. The
+    form does not need them: the probe says whether a realm is settled.
     """
     profiles = [
         {
@@ -62,8 +65,6 @@ def describe_profiles(settings: Settings) -> dict[str, Any]:
             "label": profile.label or profile.host or profile.id,
             "host": profile.host,
             "mode": profile.mode,
-            "realm": profile.realm,
-            "workgroup": profile.workgroup,
         }
         for profile in list_profiles(settings)
     ]
@@ -75,8 +76,6 @@ def describe_profiles(settings: Settings) -> dict[str, Any]:
             {
                 "host": default.host,
                 "mode": default.mode,
-                "realm": default.realm,
-                "workgroup": default.workgroup,
             }
             if default is not None
             else None

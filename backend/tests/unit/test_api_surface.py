@@ -296,3 +296,65 @@ def test_every_state_changing_verb_carries_the_csrf_check() -> None:
         if "VerifiedSession" not in annotations and "VerifiedWorker" not in annotations:
             unchecked.append(f"{sorted(route.methods)} {route.path}")
     assert not unchecked, f"state-changing routes without the CSRF check: {unchecked}"
+
+
+# ---------------------------------------------------------------------------
+# What is said before anybody has signed in
+# ---------------------------------------------------------------------------
+
+
+def test_the_server_list_does_not_name_realms_or_workgroups(monkeypatch, tmp_path) -> None:
+    """They were taken out of /info for describing the deployment to anyone
+    who asked, and were still handed out here, for every profile."""
+    import json
+
+    from samfscon.config import Settings
+    from samfscon.srv import targets
+
+    profiles = tmp_path / "servers.json"
+    profiles.write_text(
+        json.dumps(
+            [{"id": "fs1", "host": "fs1.example.lan", "realm": "EXAMPLE.LAN", "workgroup": "EX"}]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SAMFSCON_SERVERS_FILE", str(profiles))
+    monkeypatch.setenv("SAMFSCON_SERVER_HOST", "fs0.example.lan")
+    monkeypatch.setenv("SAMFSCON_REALM", "EXAMPLE.LAN")
+    monkeypatch.setenv("SAMFSCON_WORKGROUP", "EX")
+
+    listing = targets.describe_profiles(Settings())
+
+    assert set(listing["profiles"][0]) == {"id", "label", "host", "mode"}
+    assert set(listing["default"]) == {"host", "mode"}
+    assert "EXAMPLE.LAN" not in json.dumps(listing)
+
+
+def test_an_error_before_sign_in_carries_no_raw_detail(monkeypatch) -> None:
+    """`detail` is the library's own text. Before sign-in it described what a
+    host of the caller's choosing had answered."""
+    from fastapi.testclient import TestClient
+
+    from samfscon.core import ratelimit
+    from samfscon.core.errors import translate
+    from samfscon.main import app
+    from samfscon.srv import discovery
+
+    def refuse(_host, _settings):
+        raise translate(RuntimeError("NT_STATUS_HOST_UNREACHABLE while dialling 10.9.8.7:445"))
+
+    monkeypatch.setenv("SAMFSCON_ALLOW_CUSTOM_SERVERS", "1")
+    from samfscon.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setattr(discovery, "probe", refuse)
+    monkeypatch.setattr(ratelimit.probe_limiter, "check", lambda _key: None)
+
+    with TestClient(app) as client:
+        response = client.post("/api/v1/servers/probe", json={"host": "10.9.8.7"})
+
+    error = response.json()["error"]
+    assert response.status_code >= 400
+    assert "detail" not in error
+    assert "dialling" not in response.text
+    assert error["code"]

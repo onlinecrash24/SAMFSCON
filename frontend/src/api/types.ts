@@ -26,8 +26,6 @@ export interface ServerProfileSummary {
   label: string
   host: string
   mode: ServerMode
-  realm: string | null
-  workgroup: string | null
 }
 
 export interface ServerListing {
@@ -35,8 +33,6 @@ export interface ServerListing {
   default: {
     host: string
     mode: ServerMode
-    realm: string | null
-    workgroup: string | null
   } | null
   allow_custom_servers: boolean
   allow_standalone: boolean
