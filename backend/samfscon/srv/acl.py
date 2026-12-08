@@ -162,6 +162,13 @@ class Ace:
     # about who may do what.
     raw_rights: str = ""
     understood: bool = True
+    # The whole entry as it arrived, without its brackets, and its type field.
+    # An entry that is not understood is written back as exactly this text, so
+    # saving a change to another row cannot alter it. That covers more than
+    # the rights: an object or callback entry (OA, OD, XA, XD) has GUIDs or a
+    # condition that this editor's rows have no place for.
+    raw: str = ""
+    ace_type: str = "A"
 
     @property
     def inherited(self) -> bool:
@@ -191,6 +198,8 @@ class Ace:
             "preset": self.preset,
             "raw_rights": self.raw_rights,
             "understood": self.understood,
+            "raw": self.raw,
+            "type": self.ace_type,
             "rights": rights_of(self.mask),
             "applies_to": _applies_to(self.flags),
         }
@@ -221,7 +230,30 @@ class SecurityDescriptor:
 # ---------------------------------------------------------------------------
 
 # One ACE: (type;flags;rights;object_guid;inherit_guid;trustee[;extra]).
-_ACE_RE = re.compile(r"\(([^()]*)\)")
+# The extra field of a conditional entry is itself bracketed —
+# (XA;;FA;;;WD;(@User.x == 1)) — so entries are split by depth, not by a
+# pattern. A pattern that excluded brackets matched only the inner expression,
+# found it had too few fields, and dropped the entry from the list: gone from
+# the display and gone from the descriptor the editor wrote back.
+
+
+def _split_aces(body: str) -> list[str]:
+    """The top-level bracketed entries of a DACL body, without their brackets."""
+    entries: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(body):
+        if char == "(":
+            if depth == 0:
+                start = index + 1
+            depth += 1
+        elif char == ")" and depth:
+            depth -= 1
+            if depth == 0:
+                entries.append(body[start:index])
+    return entries
+
+
 # The owner and group fields run until the next section marker, and there is no
 # separator between them: "O:BAG:BA" is owner BA, group BA. A character class
 # that merely excludes ":" reads the owner as "BAG", which is a SID abbreviation
@@ -362,18 +394,28 @@ def to_descriptor(conn: ServerConnection, sddl: str) -> Any:
 
 
 def _parse_ace(text: str) -> Ace | None:
-    parts = text.split(";")
+    # Six fields and whatever follows the sixth as one: a condition may
+    # contain semicolons of its own.
+    parts = text.split(";", 6)
     if len(parts) < 6:
         logger.debug("skipping an ACE with %d fields: %r", len(parts), text)
         return None
 
-    ace_type, flags_text, rights_text = parts[0], parts[1], parts[2]
+    ace_type, flags_text, rights_text = parts[0].strip().upper(), parts[1], parts[2]
     trustee = parts[5].strip()
 
-    kind = "deny" if ace_type.strip().upper().startswith("D") else "allow"
+    # Allow or deny by the type's last letter: A, OA, XA allow; D, OD, XD deny.
+    # It used to be "deny if it starts with D", which read the object deny and
+    # the callback deny as allow entries — shown green, and written back as A.
+    kind = "deny" if ace_type.endswith("D") else "allow"
     mask, understood = _parse_rights(rights_text)
     if not understood:
         logger.info("an ACE's rights field was not fully understood: %r", rights_text)
+    # Only the two plain types are entries this editor can express. Anything
+    # else — and anything with an object GUID, an inherited-object GUID or a
+    # condition — is shown and kept as it is.
+    if ace_type not in ("A", "D") or parts[3].strip() or parts[4].strip() or len(parts) > 6:
+        understood = False
     return Ace(
         trustee=trustee,
         kind=kind,
@@ -381,6 +423,8 @@ def _parse_ace(text: str) -> Ace | None:
         flags=_parse_flags(flags_text),
         raw_rights=rights_text.strip(),
         understood=understood,
+        raw=text,
+        ace_type=ace_type,
     )
 
 
@@ -407,6 +451,24 @@ _FLAG_LETTERS: tuple[tuple[str, int], ...] = (
     ("NP", NO_PROPAGATE_INHERIT),
     ("IO", INHERIT_ONLY),
     ("ID", INHERITED_ACE),
+)
+
+
+# The nine codes for the object-specific bits. Read and never written: for a
+# file they are the low bits of the mask under their directory-service names,
+# and Samba spells a full-control mask out with them
+# (CCDCLCSWRPWPDTLOCRSDRCWDWO). Without them that descriptor read as not
+# understood, with a mask of only the four standard rights.
+_OBJECT_RIGHT_LETTERS: tuple[tuple[str, int], ...] = (
+    ("CC", 0x0001),
+    ("DC", 0x0002),
+    ("LC", 0x0004),
+    ("SW", 0x0008),
+    ("RP", 0x0010),
+    ("WP", 0x0020),
+    ("DT", 0x0040),
+    ("LO", 0x0080),
+    ("CR", 0x0100),
 )
 
 
@@ -438,7 +500,7 @@ def _parse_rights(text: str) -> tuple[int, bool]:
     if len(raw) % 2:
         return 0, False
 
-    known = dict(_RIGHT_LETTERS)
+    known = dict(_RIGHT_LETTERS + _OBJECT_RIGHT_LETTERS)
     mask = 0
     understood = True
     for index in range(0, len(raw), 2):
@@ -509,11 +571,16 @@ def build(descriptor: SecurityDescriptor) -> str:
     for ace in descriptor.aces:
         if ace.inherited:
             continue
-        letter = "D" if ace.kind == "deny" else "A"
         # An entry this parser could not read is written back exactly as it
-        # arrived. Re-rendering it from a mask we admit is incomplete would
-        # quietly rewrite somebody's permission on the way through an editor
-        # that was only ever opened to look at a different row.
+        # arrived — the whole entry, not only its rights. Re-rendering it from
+        # a mask we admit is incomplete, or as a plain A or D when it was an
+        # object or conditional entry, would quietly rewrite somebody's
+        # permission on the way through an editor that was only ever opened to
+        # look at a different row.
+        if not ace.understood and ace.raw:
+            dacl += f"({ace.raw})"
+            continue
+        letter = "D" if ace.kind == "deny" else "A"
         rights = ace.raw_rights if not ace.understood else render_rights(ace.mask)
         dacl += f"({letter};{render_flags(ace.flags)};{rights};;;{ace.trustee})"
 
@@ -541,7 +608,7 @@ def _split_dacl(sddl: str) -> tuple[str, list[str], str]:
     body = rest[:sacl] if sacl >= 0 else rest
     suffix = rest[sacl:] if sacl >= 0 else ""
 
-    return prefix, [match.group(1) for match in _ACE_RE.finditer(body)], suffix
+    return prefix, _split_aces(body), suffix
 
 
 # ---------------------------------------------------------------------------

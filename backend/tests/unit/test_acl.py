@@ -359,3 +359,63 @@ def test_the_rights_field_is_not_searched_for_trustees() -> None:
 def test_the_local_administrator_alias_counts_as_domain_relative() -> None:
     """LA is RID 500 of a domain, not a fixed SID — the same trap as DA."""
     assert acl.domain_relative_trustees("D:(A;;FA;;;LA)") == ["LA"]
+
+
+# ---------------------------------------------------------------------------
+# Entries this editor cannot express
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("ace_type", "kind"),
+    [("A", "allow"), ("D", "deny"), ("OA", "allow"), ("OD", "deny"), ("XA", "allow"), ("XD", "deny")],
+)
+def test_the_kind_follows_the_type(ace_type: str, kind: str) -> None:
+    """OD and XD are deny entries. Read by their first letter they were allow."""
+    assert acl.parse(f"O:BAG:BAD:({ace_type};;FA;;;WD)").aces[0].kind == kind
+
+
+def test_only_plain_entries_are_understood() -> None:
+    parsed = acl.parse(
+        "O:BAG:BAD:(A;;FA;;;BA)(OD;;FA;;;WD)"
+        "(OA;;RP;bf967aba-0de6-11d0-a285-00aa003049e2;;AU)"
+    )
+    assert [ace.understood for ace in parsed.aces] == [True, False, False]
+
+
+def test_a_conditional_entry_is_not_lost() -> None:
+    """Its condition is bracketed, and a pattern that excluded brackets matched
+    only the condition — too few fields — so the entry vanished."""
+    sddl = 'O:BAG:BAD:(A;;FA;;;BA)(XD;;FA;;;WD;(@User.Title == "x;y"))(A;;FR;;;AU)'
+    parsed = acl.parse(sddl)
+
+    assert [ace.trustee for ace in parsed.aces] == ["BA", "WD", "AU"]
+    conditional = parsed.aces[1]
+    assert conditional.kind == "deny"
+    assert conditional.understood is False
+    assert conditional.raw == 'XD;;FA;;;WD;(@User.Title == "x;y")'
+
+
+def test_what_is_not_understood_is_written_back_whole() -> None:
+    """Type, GUIDs and condition, not only the rights."""
+    sddl = (
+        "O:BAG:BAD:(A;;FA;;;BA)(OD;CI;FA;;;WD)"
+        "(OA;;RP;bf967aba-0de6-11d0-a285-00aa003049e2;;AU)"
+        '(XA;;FR;;;WD;(@User.Title == "x"))'
+    )
+    assert acl.build(acl.parse(sddl)) == sddl
+
+
+def test_samba_s_spelled_out_full_control_is_read() -> None:
+    """The nine object-specific codes. Without them this read as a mask of the
+    four standard rights and "not understood"."""
+    mask, understood = acl._parse_rights("CCDCLCSWRPWPDTLOCRSDRCWDWO")
+    assert understood is True
+    assert mask == acl.FILE_ALL_ACCESS & ~0x00100000  # everything but SYNCHRONIZE
+
+
+def test_the_description_carries_what_the_editor_needs_to_keep_an_entry() -> None:
+    described = acl.parse("O:BAG:BAD:(OD;;FA;;;WD)").aces[0].describe()
+    assert described["raw"] == "OD;;FA;;;WD"
+    assert described["type"] == "OD"
+    assert described["understood"] is False

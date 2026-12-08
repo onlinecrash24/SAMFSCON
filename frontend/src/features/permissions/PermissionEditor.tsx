@@ -31,6 +31,7 @@ import type {
 import type { MessageKey } from '../../i18n/messages'
 import { Badge, ErrorMessage, Spinner } from '../../components/primitives'
 import { useI18n } from '../../i18n'
+import { buildSddl } from './sddl'
 import { TrusteePicker } from './TrusteePicker'
 
 const PRESETS = ['full', 'modify', 'read_execute', 'read', 'write'] as const
@@ -145,6 +146,13 @@ export function PermissionEditor({
           table rather than on every row that has one. */}
       {descriptor.data.aces.some((ace) => ace.understood && ace.mask === 0) && (
         <p className="muted small">{t('perm.grantsNothing.why')}</p>
+      )}
+
+      {/* Object, callback and conditional entries, and rights this editor
+          cannot read. They are shown, cannot be changed here, and go back to
+          the server as the text they arrived as. */}
+      {aces.some((ace) => !ace.inherited && !ace.understood) && (
+        <p className="muted small">{t('perm.notUnderstood.why')}</p>
       )}
 
       <ErrorMessage error={save.error} onDismiss={() => save.reset()} />
@@ -369,6 +377,8 @@ export function PermissionEditor({
                 // there is nothing it could have failed to understand.
                 raw_rights: '',
                 understood: true,
+                raw: '',
+                type: 'A',
               },
             ])
           }}
@@ -376,51 +386,6 @@ export function PermissionEditor({
       )}
     </div>
   )
-}
-
-/**
- * Render the edited entries back to SDDL.
- *
- * Done here rather than on the server because the server's job is to apply a
- * descriptor, not to reconstruct one from a UI's notion of rows. Inherited
- * entries are left out: they belong to the parent and the server re-applies
- * them, and writing them back as explicit entries is how an inheritance chain
- * turns into frozen copies that stop tracking their parent.
- */
-function buildSddl(
-  original: SecurityDescriptor | undefined,
-  aces: Ace[],
-  protectedDacl: boolean,
-): string {
-  const parts: string[] = []
-  if (original?.owner) parts.push(`O:${original.owner}`)
-  if (original?.group) parts.push(`G:${original.group}`)
-
-  let dacl = 'D:'
-  if (protectedDacl) dacl += 'P'
-  for (const ace of aces) {
-    if (ace.inherited) continue
-    const letter = ace.kind === 'deny' ? 'D' : 'A'
-    const rights = ace.preset ? PRESET_LETTERS[ace.preset] : `0x${ace.mask.toString(16).padStart(8, '0')}`
-    dacl += `(${letter};${flagLetters(ace.flags)};${rights};;;${ace.trustee})`
-  }
-  parts.push(dacl)
-  return parts.join('')
-}
-
-/**
- * The SDDL right strings for the five named levels.
- *
- * Kept in step with `samfscon.srv.acl.PRESETS` — the server re-parses whatever
- * arrives, so a disagreement here shows up as a permission that is not the one
- * that was chosen rather than as an error.
- */
-const PRESET_LETTERS: Record<string, string> = {
-  full: 'FA',
-  modify: '0x001301bf',
-  read_execute: '0x001200a9',
-  read: 'FR',
-  write: 'FW',
 }
 
 /**
@@ -458,15 +423,4 @@ function rightLabel(t: (key: MessageKey) => string, right: string): string {
   const key = `perm.right.${right}` as MessageKey
   const label = t(key)
   return label === key ? right : label
-}
-
-function flagLetters(flags: number): string {
-  let out = ''
-  if (flags & 0x01) out += 'OI'
-  if (flags & 0x02) out += 'CI'
-  if (flags & 0x04) out += 'NP'
-  if (flags & 0x08) out += 'IO'
-  // 0x10 (inherited) is never written: it is the server's statement about
-  // where an entry came from, not ours to claim.
-  return out
 }

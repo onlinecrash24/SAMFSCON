@@ -395,8 +395,16 @@ export interface Ace {
   preset: string | null
   /** The rights field exactly as the descriptor spelled it. */
   raw_rights: string
-  /** False when the parser could not read all of that field. */
+  /**
+   * False when this is not an entry the editor can express: rights it could
+   * not read, an object or callback type, GUIDs, a condition. Such an entry is
+   * shown, not editable, and written back as `raw`.
+   */
   understood: boolean
+  /** The whole entry as the descriptor carried it, without its brackets. */
+  raw: string
+  /** Its type field: A, D, OA, OD, XA, XD. */
+  type: string
   rights: string[]
   applies_to:
     | 'this_only'
