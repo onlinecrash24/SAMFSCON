@@ -241,7 +241,7 @@ def get_krb5_configuration() -> Krb5Configuration:
             # A configured default realm should be usable from the first
             # request, before anyone signs in.
             if settings.realm:
-                _configuration.ensure_realm(settings.realm, tuple(settings.dc_hosts))
+                _configuration.ensure_realm(settings.realm, tuple(settings.kdc_hosts))
                 _configuration.set_default_realm(settings.realm)
         return _configuration
 

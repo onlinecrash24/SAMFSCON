@@ -211,3 +211,40 @@ def test_the_rendered_file_has_no_line_nobody_wrote(tmp_path) -> None:
     for line in configuration.render().splitlines():
         stripped = line.strip()
         assert stripped != "C", "a second line arrived from one value"
+
+
+# ---------------------------------------------------------------------------
+# Starting with a configured realm
+# ---------------------------------------------------------------------------
+
+
+def test_a_configured_realm_is_registered_at_first_use(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The path every Kerberos sign-in takes when SAMFSCON_REALM is set.
+
+    It read a settings field that does not exist, so the first call raised and
+    left nothing behind — and so did every call after it. No test had ever
+    started the process-wide configuration with a realm.
+    """
+    from samfscon.auth import krb5conf
+    from samfscon.config import get_settings
+
+    monkeypatch.setenv("SAMFSCON_REALM", "EXAMPLE.LAN")
+    monkeypatch.setenv("SAMFSCON_KDC_HOSTS", "dc1.example.lan,192.0.2.5")
+    monkeypatch.setenv("SAMFSCON_KRB5_CONFIG", str(tmp_path / "krb5.conf"))
+    monkeypatch.setenv("SAMFSCON_CCACHE_DIR", str(tmp_path / "cc"))
+    # Set, so that monkeypatch restores it: registering a realm points the
+    # process at the file, and the next test must not inherit that.
+    monkeypatch.setenv("KRB5_CONFIG", "")
+    get_settings.cache_clear()
+    krb5conf.reset_krb5_configuration()
+    try:
+        configuration = krb5conf.get_krb5_configuration()
+        assert configuration.known_realms() == ["EXAMPLE.LAN"]
+        written = (tmp_path / "krb5.conf").read_text(encoding="utf-8")
+        assert "default_realm = EXAMPLE.LAN" in written
+        assert "kdc = dc1.example.lan" in written
+        assert "kdc = 192.0.2.5" in written
+    finally:
+        krb5conf.reset_krb5_configuration()
