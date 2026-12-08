@@ -600,8 +600,12 @@ def _share_options(name: str, stored: dict[str, str]) -> list[Finding]:
     }
     # A module given as a path is a file loaded into smbd, which is the same
     # thing by another route.
-    if shareconf.unloadable_vfs_modules(stored.get("vfs objects") or ""):
-        executing["vfs objects"] = stored["vfs objects"]
+    # Under whatever spelling the key is stored: Samba reads `vfsobjects` and
+    # `vfs object` as the same option, and a key written by hand or by
+    # `net conf` need not be spelled the way this console spells it.
+    modules = shareconf.stored_vfs_objects(stored)
+    if shareconf.unloadable_vfs_modules(modules):
+        executing["vfs objects"] = modules
     if executing:
         as_root = any(
             "".join(option.lower().split()).startswith("root") for option in executing

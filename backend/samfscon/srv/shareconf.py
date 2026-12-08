@@ -537,6 +537,50 @@ _OPTION_NAME_RE = re.compile(r"^[A-Za-z0-9 _:.\-]+$")
 _VFS_MODULE_RE = re.compile(r"^[A-Za-z0-9_]+(?::[A-Za-z0-9_.\-]+)?$")
 
 
+# One spelling per option, whatever was sent. Samba compares option names
+# without regard to case or white space, so `vfsobjects`, `vfs  objects` and
+# `VFS Objects` are one option to the server. Compared as written, each was a
+# different name here: not in the catalogue, therefore "unknown", therefore
+# written as sent with none of the catalogue's checks on its value. That is how
+# a path got past the `vfs objects` check under a name spelled without its
+# space. Every lookup goes through the squeezed form, and what is written is
+# the catalogue's own spelling.
+#
+# Samba's synonyms are a second way to spell an option, and the ones that
+# matter for a check are listed. `vfs object` is one.
+_SYNONYMS = {"vfs object": "vfs objects"}
+
+_CANONICAL: dict[str, str] = {
+    **{_squeeze(name): name for name in (*BY_NAME, *SRVSVC_OWNED)},
+    **{_squeeze(synonym): name for synonym, name in _SYNONYMS.items()},
+}
+
+
+def canonical_name(raw: str) -> str:
+    """The name an option is known by here, for any spelling Samba accepts.
+
+    A catalogued option comes back in the catalogue's spelling. Anything else
+    comes back lower-cased with underscores as spaces, as before.
+    """
+    known = _CANONICAL.get(_squeeze(raw))
+    if known is not None:
+        return known
+    return raw.strip().lower().replace("_", " ")
+
+
+def stored_vfs_objects(stored: dict[str, str]) -> str:
+    """The `vfs objects` value of a share, under whatever spelling it is stored.
+
+    Joined if there is more than one: a key written by `net conf` or by hand
+    need not be spelled the way this console writes it.
+    """
+    return " ".join(
+        value
+        for name, value in stored.items()
+        if canonical_name(name) == "vfs objects" and (value or "").strip()
+    )
+
+
 def runs_commands(name: str) -> bool:
     """Whether *name* is an option that executes or includes something."""
     squeezed = _squeeze(name)
@@ -656,7 +700,7 @@ def validate(options: dict[str, str | None]) -> dict[str, str | None]:
                 hint="Letters, digits, spaces and : . - _ only.",
                 context={"option": raw_name},
             )
-        name = raw_name.strip().lower().replace("_", " ")
+        name = canonical_name(raw_name)
         if name in SRVSVC_OWNED:
             raise InvalidRequest(
                 f"{name!r} is set through the share itself, not through its options.",
@@ -790,5 +834,5 @@ def vfs_modules(options: dict[str, str]) -> list[str]:
     bin configured on a share without the module is not an error anyone gets
     told about — it simply never runs.
     """
-    raw = options.get("vfs objects", "")
+    raw = stored_vfs_objects(options)
     return [item for item in re.split(r"[,\s]+", raw) if item]

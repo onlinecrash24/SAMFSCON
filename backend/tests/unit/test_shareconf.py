@@ -568,3 +568,56 @@ def test_a_vfs_module_given_as_a_path_is_refused(value: str) -> None:
 def test_named_vfs_modules_are_still_written() -> None:
     result = shareconf.validate({"vfs objects": "full_audit:archive, recycle shadow_copy2"})
     assert result == {"vfs objects": "full_audit:archive recycle shadow_copy2"}
+
+
+# ---------------------------------------------------------------------------
+# One option, however its name is spelled
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["vfsobjects", "vfs  objects", "vfs object", "VFS Objects", "vfs_objects", "v f s objects"],
+)
+def test_the_vfs_path_check_does_not_depend_on_how_the_name_is_spelled(name: str) -> None:
+    """Samba compares option names without case or white space, and `vfs
+    object` is its synonym. Each of these was "unknown" here and written as
+    sent — a path included — while the server read `vfs objects`."""
+    with pytest.raises(InvalidRequest) as caught:
+        shareconf.validate({name: "/tmp/x.so"})
+    assert caught.value.code == "vfs_module_not_a_name"
+
+
+@pytest.mark.parametrize("name", ["vfsobjects", "vfs object", "VFS  OBJECTS"])
+def test_any_spelling_is_written_under_the_catalogue_s_name(name: str) -> None:
+    assert shareconf.validate({name: "recycle, full_audit"}) == {
+        "vfs objects": "recycle full_audit"
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "code"),
+    [
+        ("readonly", "perhaps", "invalid_option_value"),
+        ("Guest  OK", "perhaps", "invalid_option_value"),
+        ("createmask", "9999", "invalid_option_value"),
+        ("PATH", "/srv/x", "option_not_editable"),
+        ("com ment", "x", "option_not_editable"),
+    ],
+)
+def test_every_catalogue_check_applies_to_every_spelling(name: str, value: str, code: str) -> None:
+    """The general form of the same fault: a squeezed or respaced name skipped
+    whatever the catalogue checks about that option's value."""
+    with pytest.raises(InvalidRequest) as caught:
+        shareconf.validate({name: value})
+    assert caught.value.code == code
+
+
+def test_no_two_catalogued_options_squeeze_to_the_same_name() -> None:
+    """Or the lookup would silently pick one of them."""
+    names = [*shareconf.BY_NAME, *shareconf.SRVSVC_OWNED]
+    assert len({shareconf._squeeze(name) for name in names}) == len(names)
+
+
+def test_an_uncatalogued_option_keeps_its_old_normalisation() -> None:
+    assert shareconf.validate({"Some_Future Option": "x"}) == {"some future option": "x"}

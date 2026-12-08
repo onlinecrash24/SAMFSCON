@@ -691,3 +691,12 @@ def test_a_module_option_that_runs_a_program_is_reported() -> None:
 def test_ordinary_vfs_modules_are_not_a_finding() -> None:
     found = evaluate(shares=[share(options={"vfs objects": "recycle full_audit:archive"})])
     assert "share_runs_commands" not in ids(found)
+
+
+@pytest.mark.parametrize("stored_as", ["vfsobjects", "vfs object", "VFS  Objects"])
+def test_a_vfs_path_is_reported_under_any_spelling_of_the_key(stored_as: str) -> None:
+    """A key written by hand or by `net conf` need not be spelled our way."""
+    found = evaluate(shares=[share(options={stored_as: "/srv/x/evil.so"})])
+    assert one(found, "share_runs_commands").evidence["options"] == {
+        "vfs objects": "/srv/x/evil.so"
+    }
