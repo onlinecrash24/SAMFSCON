@@ -146,6 +146,12 @@ class Settings(BaseSettings):
     ccache_dir: Path = Path("/dev/shm/samfscon-ccache")
     session_idle_minutes: int = 60
     login_max_attempts: int = 5
+    # Attempts at one account across all addresses, per window. It has a
+    # variable of its own because it is the number that has to stay below the
+    # domain's lockout threshold, and only the operator knows that threshold.
+    # It was four times the value above, fixed in code: 20, which is at or over
+    # the threshold of many domains. Zero switches this counter off.
+    login_account_max_attempts: int = 10
     login_lockout_minutes: int = 5
     cookie_name: str = "samfscon_session"
     cookie_secure: bool = True

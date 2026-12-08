@@ -96,9 +96,8 @@ def test_a_refusal_counts_nothing() -> None:
         assert _refused(lambda: throttle.reserve_account("alice", "10.0.0.9"))
 
     # The account-wide counter saw one attempt, not eleven.
-    for address in ("10.0.0.10", "10.0.0.11", "10.0.0.12"):
-        throttle.reserve_account("alice", address)
-    assert _refused(lambda: throttle.reserve_account("alice", "10.0.0.13"))
+    throttle.reserve_account("alice", "10.0.0.10")
+    assert _refused(lambda: throttle.reserve_account("alice", "10.0.0.11"))
 
 
 def test_failures_from_one_address_do_not_close_the_account_elsewhere() -> None:
@@ -113,14 +112,42 @@ def test_failures_from_one_address_do_not_close_the_account_elsewhere() -> None:
 
 
 def test_an_account_has_a_limit_across_all_addresses() -> None:
-    """Higher than the per-address one, and it is the one that protects the
-    account on the server from guesses spread over many addresses."""
-    throttle = LoginThrottle(max_attempts=2, lockout_minutes=5)
-    limit = 2 * LoginThrottle.ACCOUNT_WIDE_FACTOR
-    for index in range(limit):
+    """The one that protects the account on the server from guesses spread
+    over many addresses — and so the one the operator sets."""
+    throttle = LoginThrottle(max_attempts=2, lockout_minutes=5, account_max_attempts=3)
+    for index in range(3):
         throttle.reserve_account("admin", f"10.0.1.{index}")
 
     assert _refused(lambda: throttle.reserve_account("admin", "10.0.2.1"))
+
+
+def test_the_account_wide_limit_comes_from_its_own_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It was four times the per-address limit, fixed in code: 20 with the
+    shipped settings, which a domain that locks at 20 or fewer does not
+    survive. The number that has to sit below the domain's threshold is one
+    only the operator knows."""
+    from samfscon.config import get_settings
+
+    assert get_settings().login_account_max_attempts == 10
+
+    monkeypatch.setenv("SAMFSCON_LOGIN_ACCOUNT_MAX_ATTEMPTS", "3")
+    get_settings.cache_clear()
+    reset_auth_state()
+    try:
+        throttle = get_throttle()
+        for index in range(3):
+            throttle.reserve_account("admin", f"10.0.1.{index}")
+        assert _refused(lambda: throttle.reserve_account("admin", "10.0.2.1"))
+    finally:
+        reset_auth_state()
+
+
+def test_zero_switches_the_account_wide_counter_off() -> None:
+    throttle = LoginThrottle(max_attempts=2, lockout_minutes=5, account_max_attempts=0)
+    for index in range(50):
+        throttle.reserve_account("admin", f"10.0.1.{index}")
 
 
 def test_success_clears_the_account_and_not_the_address() -> None:

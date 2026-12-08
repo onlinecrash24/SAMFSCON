@@ -251,10 +251,13 @@ class LoginThrottle:
       failures from one address do not close the console to that account from
       every other; the administrator at their own desk is not locked out by
       somebody guessing from elsewhere;
-    * per **account**, across all addresses, at a higher limit. That one is
-      for the account on the server rather than for the console: guesses
-      spread over many addresses still stop before they add up to the domain's
-      own lockout threshold.
+    * per **account**, across all addresses, at ``account_max_attempts``.
+      That one is for the account on the server rather than for the console:
+      guesses spread over many addresses stop here, and this is the number
+      that has to stay below the domain's own lockout threshold. Which makes
+      it a trade nobody can settle in code — low, and a handful of addresses
+      can close the console to an account name for the window; high, and they
+      can lock the account in the domain. It is a setting, and it says so.
 
     Success clears the account's counters and takes back the one reservation
     it made on the address. It does not clear the address: somebody with one
@@ -262,11 +265,18 @@ class LoginThrottle:
     and never be slowed.
     """
 
-    # The across-all-addresses limit, as a multiple of the per-address one.
-    ACCOUNT_WIDE_FACTOR = 4
-
-    def __init__(self, max_attempts: int = 5, lockout_minutes: int = 5) -> None:
+    def __init__(
+        self,
+        max_attempts: int = 5,
+        lockout_minutes: int = 5,
+        account_max_attempts: int | None = None,
+    ) -> None:
         self.max_attempts = max_attempts
+        # Twice the per-address limit unless told otherwise; zero for no
+        # account-wide counter at all.
+        self.account_max_attempts = (
+            max_attempts * 2 if account_max_attempts is None else account_max_attempts
+        )
         self.lockout = timedelta(minutes=lockout_minutes)
         self._failures: dict[str, tuple[int, datetime]] = {}
         self._lock = threading.Lock()
@@ -287,10 +297,10 @@ class LoginThrottle:
 
     def _account_keys(self, username: str, client_ip: str | None) -> list[tuple[str, int]]:
         name = username.lower()
-        return [
-            (f"user:{name}|{self._address_key(client_ip)}", self.max_attempts),
-            (f"user:{name}", self.max_attempts * self.ACCOUNT_WIDE_FACTOR),
-        ]
+        keys = [(f"user:{name}|{self._address_key(client_ip)}", self.max_attempts)]
+        if self.account_max_attempts > 0:
+            keys.append((f"user:{name}", self.account_max_attempts))
+        return keys
 
     def reserve_address(self, client_ip: str | None) -> None:
         """Count one attempt from *client_ip*, or refuse it. First thing done.
@@ -376,6 +386,7 @@ def get_throttle() -> LoginThrottle:
         _throttle = LoginThrottle(
             max_attempts=settings.login_max_attempts,
             lockout_minutes=settings.login_lockout_minutes,
+            account_max_attempts=settings.login_account_max_attempts,
         )
     return _throttle
 

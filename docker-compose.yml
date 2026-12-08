@@ -106,12 +106,18 @@ services:
       SAMFSCON_SESSION_IDLE_MINUTES: "60"
       # Sign-in attempts before SAMFSCON stops forwarding them to the server:
       # this many per address, and per account from one address, within the
-      # window below. Across all addresses an account gets four times as many
-      # — keep that product below the domain's own lockout threshold, or
-      # guesses spread over many addresses can still lock the account there.
-      # An attempt counts when it starts, so a burst sent at once is held to
-      # the same limit; a successful sign-in gives its own count back.
+      # window below. An attempt counts when it starts, so a burst sent at once
+      # is held to the same limit; a successful sign-in gives its own count
+      # back.
       SAMFSCON_LOGIN_MAX_ATTEMPTS: "5"
+      # Attempts at one account from all addresses together, in the same window.
+      # SET THIS BELOW YOUR DOMAIN'S LOCKOUT THRESHOLD (`samba-tool domain
+      # passwordsettings show`, "Account lockout threshold"): it is what stops
+      # guesses spread over many addresses from locking the account in the
+      # domain. The price of a low value is that those same few addresses can
+      # close this console to that account name until the window has passed.
+      # 0 switches the counter off.
+      SAMFSCON_LOGIN_ACCOUNT_MAX_ATTEMPTS: "10"
       SAMFSCON_LOGIN_LOCKOUT_MINUTES: "5"
 
       # --- Logging ---------------------------------------------------------
