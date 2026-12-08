@@ -33,8 +33,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from samfscon.config import MODE_AD_MEMBER, MODE_AUTO, MODE_STANDALONE, Settings
-from samfscon.core.errors import InvalidRequest, UpstreamUnavailable, translate
-from samfscon.srv.target import is_host
+from samfscon.core.errors import UpstreamUnavailable, translate
+
+# Re-exported. It lives beside the value object so that the configuration can
+# use it without importing a network module, and stays reachable from here,
+# which is where everything that cleans an address has always looked for it.
+from samfscon.srv.target import normalise_host as normalise_host
 
 logger = logging.getLogger(__name__)
 
@@ -108,48 +112,6 @@ class ServerProbe:
             "dns_policy_read": self.dns_policy_read,
             "notes": list(self.notes),
         }
-
-
-def normalise_host(value: str) -> str:
-    """Clean up what somebody typed into the address field.
-
-    People paste URLs, UNC paths and trailing share names, because that is what
-    they have in front of them. Stripping the decoration here means the error
-    for a genuinely wrong address says so, instead of reporting a host name with
-    two backslashes in it that nobody would have typed on purpose.
-    """
-    text = (value or "").strip()
-    if not text:
-        raise InvalidRequest("No server address was given.", code="missing_server")
-
-    for prefix in ("smb://", "cifs://", "//", "\\\\"):
-        if text.startswith(prefix):
-            text = text[len(prefix) :]
-            break
-
-    # Anything after the host is a share or a path, and this field is neither.
-    for separator in ("/", "\\"):
-        head, sep, _ = text.partition(separator)
-        if sep:
-            text = head
-
-    # A port would be a second way to say 445, which is the only port these
-    # protocols use. Dropped rather than honoured, so nobody believes SAMFSCON
-    # will follow it. IPv6 literals keep their brackets and their colons.
-    if text.count(":") == 1 and not text.startswith("["):
-        text = text.split(":", 1)[0]
-
-    text = text.strip().rstrip(".")
-    # What is left has to be a host. It goes into a binding string and into
-    # log lines, and a bracket, a comma or a line break is syntax in one of
-    # them.
-    if not is_host(text):
-        raise InvalidRequest(
-            "The server address contains nothing usable.",
-            code="invalid_server",
-            context={"value": value},
-        )
-    return text
 
 
 def is_address(host: str) -> bool:

@@ -14,6 +14,7 @@ A target comes from one of three places, in this order of precedence:
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import re
 from dataclasses import dataclass, replace
@@ -60,6 +61,54 @@ def is_host(value: str | None) -> bool:
     if not text or len(text) > _MAX_NAME:
         return False
     return _is_address(text) or bool(_HOST_NAME_RE.match(text))
+
+
+def normalise_host(value: str) -> str:
+    """Clean up a server address, typed or configured.
+
+    People paste URLs, UNC paths and trailing share names, because that is what
+    they have in front of them. Stripping the decoration here means the error
+    for a genuinely wrong address says so, instead of reporting a host name with
+    two backslashes in it that nobody would have typed on purpose.
+    """
+    text = (value or "").strip()
+    if not text:
+        raise InvalidRequest("No server address was given.", code="missing_server")
+
+    for prefix in ("smb://", "cifs://", "//", "\\\\"):
+        if text.startswith(prefix):
+            text = text[len(prefix) :]
+            break
+
+    # Anything after the host is a share or a path, and this field is neither.
+    for separator in ("/", "\\"):
+        head, sep, _ = text.partition(separator)
+        if sep:
+            text = head
+
+    # A port would be a second way to say 445, which is the only port these
+    # protocols use. Dropped rather than honoured, so nobody believes SAMFSCON
+    # will follow it. IPv6 literals keep their brackets and their colons.
+    if text.count(":") == 1 and not text.startswith("["):
+        text = text.split(":", 1)[0]
+
+    text = text.strip().rstrip(".")
+    # A name with letters outside ASCII is written in its ASCII form, which is
+    # the one DNS and the KDC know it by.
+    if not text.isascii():
+        # A name that will not encode is refused just below, as what it is.
+        with contextlib.suppress(UnicodeError):
+            text = text.encode("idna").decode("ascii")
+    # What is left has to be a host. It goes into a binding string and into
+    # log lines, and a bracket, a comma or a line break is syntax in one of
+    # them.
+    if not is_host(text):
+        raise InvalidRequest(
+            "The server address contains nothing usable.",
+            code="invalid_server",
+            context={"value": value},
+        )
+    return text
 
 
 def is_netbios_name(value: str | None) -> bool:

@@ -29,6 +29,20 @@ MODE_STANDALONE = "standalone"
 MODE_AUTO = "auto"
 
 
+def _clean_configured_host(value: str) -> str:
+    """A configured address in the form a typed one ends up in. Empty stays empty."""
+    if not (value or "").strip():
+        return ""
+    # Imported here: the value object imports this module's constants.
+    from samfscon.core.errors import InvalidRequest
+    from samfscon.srv.target import normalise_host
+
+    try:
+        return normalise_host(value)
+    except InvalidRequest as exc:
+        raise ValueError(f"{value!r} is neither a host name nor an address") from exc
+
+
 class ServerProfile(BaseModel):
     """A pre-configured file server, offered in the sign-in form.
 
@@ -61,6 +75,17 @@ class ServerProfile(BaseModel):
     mode: str = MODE_AUTO
     realm: str | None = None
     workgroup: str | None = None
+
+    @field_validator("host", mode="after")
+    @classmethod
+    def _clean_host(cls, value: str) -> str:
+        """Held to the rule a typed address is held to, and cleaned the same way.
+
+        A profile that fails this is skipped when the file is loaded, with a
+        line in the log naming it — rather than being offered in the form and
+        refused at every use.
+        """
+        return _clean_configured_host(value)
 
     @field_validator("realm", mode="after")
     @classmethod
@@ -228,6 +253,30 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [host.strip() for host in value.split(",") if host.strip()]
         return value
+
+    @field_validator("server_host", mode="after")
+    @classmethod
+    def _usable_server_host(cls, value: str) -> str:
+        """Clean the default server's address, or go without a default.
+
+        The shape of a host is checked wherever one is used, and until this
+        validator a configured value met that check for the first time when
+        the sign-in form asked for the server list — which then failed, for
+        everybody, over a trailing dot or a port that a typed address would
+        have had removed. It is cleaned here the way a typed one is. A value
+        that is still not a host is logged once, loudly, and dropped: a form
+        with no default server works, a form that cannot load does not.
+        """
+        try:
+            return _clean_configured_host(value)
+        except ValueError as exc:
+            logger.error(
+                "SAMFSCON_SERVER_HOST=%r is not a usable server address (%s); "
+                "starting without a default server",
+                value,
+                exc,
+            )
+            return ""
 
     @field_validator("log_level", mode="after")
     @classmethod

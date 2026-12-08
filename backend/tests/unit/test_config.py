@@ -120,3 +120,76 @@ def test_an_unreadable_profile_file_is_logged_not_fatal(
 def test_a_missing_profile_file_is_not_fatal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SAMFSCON_SERVERS_FILE", "/nonexistent/servers.json")
     assert Settings().load_profiles() == []
+
+
+# ---------------------------------------------------------------------------
+# Configured server addresses are cleaned like typed ones
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("configured", "host"),
+    [
+        ("fs1.example.lan.", "fs1.example.lan"),
+        ("fs1.example.lan:445", "fs1.example.lan"),
+        ("//fs1.example.lan/projects", "fs1.example.lan"),
+        ("  fs1.example.lan  ", "fs1.example.lan"),
+        ("dateiserver.müller.example", "dateiserver.xn--mller-kva.example"),
+        ("192.168.1.50", "192.168.1.50"),
+    ],
+)
+def test_the_default_server_is_cleaned_like_a_typed_address(
+    monkeypatch: pytest.MonkeyPatch, configured: str, host: str
+) -> None:
+    """The shape check added in 0.3.1 met a configured value as it stood. A
+    trailing dot or a port that a typed address has removed made every use of
+    the default server fail — starting with the list the sign-in form loads."""
+    monkeypatch.setenv("SAMFSCON_SERVER_HOST", configured)
+    settings = Settings()
+
+    assert settings.server_host == host
+    assert settings.default_target.host == host
+
+
+def test_an_unusable_default_server_is_dropped_and_said(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A form with no default works. A form that cannot load its server list
+    does not."""
+    from samfscon.srv import targets
+
+    monkeypatch.setenv("SAMFSCON_SERVER_HOST", "fs1[seal].example.lan")
+    with caplog.at_level("ERROR"):
+        settings = Settings()
+
+    assert settings.server_host == ""
+    assert settings.default_target is None
+    assert "SAMFSCON_SERVER_HOST" in caplog.text
+    assert targets.describe_profiles(settings)["default"] is None
+
+
+def test_a_profile_host_is_cleaned_and_an_unusable_profile_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import json
+
+    path = tmp_path / "servers.json"
+    path.write_text(
+        json.dumps(
+            [
+                {"id": "fs1", "host": "fs1.example.lan.:445"},
+                {"id": "bad", "host": "fs2,evil"},
+                {"id": "fs3", "host": "smb://fs3.example.lan/share"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SAMFSCON_SERVERS_FILE", str(path))
+    with caplog.at_level("ERROR"):
+        profiles = Settings().load_profiles()
+
+    assert [(profile.id, profile.host) for profile in profiles] == [
+        ("fs1", "fs1.example.lan"),
+        ("fs3", "fs3.example.lan"),
+    ]
+    assert "fs2,evil" in caplog.text
