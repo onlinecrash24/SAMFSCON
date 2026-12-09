@@ -216,17 +216,29 @@ def write_options(
             option = normalise_option(name)
             old = current.get(option)
 
+            # What an earlier version stored a module option under: with the
+            # underscores turned into spaces, which is a name Samba does not
+            # read. It is taken away whenever the option is touched, and its
+            # value stands in for the old one in the trail.
+            misspelt = option.replace("_", " ")
+            stale = current.get(misspelt) if misspelt != option else None
+            if stale is not None:
+                _delete_value(pipe, key, misspelt)
+            before = old if old is not None else stale
+
             if value is None:
-                if old is None:
+                if before is None:
                     continue
-                _delete_value(pipe, key, option)
-                applied[option] = {"old": old, "new": None}
+                if old is not None:
+                    _delete_value(pipe, key, option)
+                applied[option] = {"old": before, "new": None}
                 continue
 
-            if old == value:
+            if old == value and stale is None:
                 continue
-            _set_value(pipe, key, option, value)
-            applied[option] = {"old": old, "new": value}
+            if old != value:
+                _set_value(pipe, key, option, value)
+            applied[option] = {"old": before, "new": value}
 
     return applied
 
@@ -253,13 +265,23 @@ def delete_section(conn: ServerConnection, section: str) -> None:
 
 
 def normalise_option(name: str) -> str:
-    """smb.conf option names as Samba writes them: lower case, spaces kept.
+    """One spelling for an option's name: lower case, and for Samba's own
+    options an underscore read as the space that was meant.
 
-    ``vfs objects`` and ``vfs_objects`` are the same option to the parser, and
-    people type both. Normalising here means the catalogue, the audit log and
-    the comparison against the current value all agree on one spelling.
+    People type ``vfs_objects``. Samba does not read that as ``vfs objects`` —
+    it compares names without regard to case and white space and nothing else
+    (``strwicmp``) — so the space is what has to be written.
+
+    A module's option is the other way round. Its name has a colon in it, and
+    the part before the colon is the module's name, which is spelled with an
+    underscore where it has one: ``full_audit:success``, ``streams_xattr:prefix``.
+    The module asks for exactly that, and ``full audit:success`` is an option
+    nothing reads. A name with a colon keeps its underscores.
     """
-    return name.strip().lower().replace("_", " ")
+    name = name.strip().lower()
+    if ":" in name:
+        return name
+    return name.replace("_", " ")
 
 
 # ---------------------------------------------------------------------------

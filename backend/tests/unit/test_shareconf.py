@@ -125,7 +125,7 @@ def test_choices_are_checked_and_listed_in_the_refusal() -> None:
 
 
 def test_option_names_are_normalised_the_way_samba_spells_them() -> None:
-    """`vfs_objects` and `vfs objects` are one option, and people type both."""
+    """People type `vfs_objects`; what Samba reads is `vfs objects`."""
     assert shareconf.validate({"VFS_Objects": "recycle"}) == {"vfs objects": "recycle"}
 
 

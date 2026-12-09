@@ -539,7 +539,9 @@ _VFS_MODULE_RE = re.compile(r"^[A-Za-z0-9_]+(?::[A-Za-z0-9_.\-]+)?$")
 
 # One spelling per option, whatever was sent. Samba compares option names
 # without regard to case or white space, so `vfsobjects`, `vfs  objects` and
-# `VFS Objects` are one option to the server. Compared as written, each was a
+# `VFS Objects` are one option to the server. An underscore it does not skip;
+# the squeezed form does, which only makes the lookup and the deny list match
+# more than Samba would. Compared as written, each was a
 # different name here: not in the catalogue, therefore "unknown", therefore
 # written as sent with none of the catalogue's checks on its value. That is how
 # a path got past the `vfs objects` check under a name spelled without its
@@ -560,12 +562,17 @@ def canonical_name(raw: str) -> str:
     """The name an option is known by here, for any spelling Samba accepts.
 
     A catalogued option comes back in the catalogue's spelling. Anything else
-    comes back lower-cased with underscores as spaces, as before.
+    comes back lower-cased, with underscores as spaces unless it is a module's
+    option — the rule, and the reason, are registry.normalise_option's, and a
+    test holds the two together.
     """
     known = _CANONICAL.get(_squeeze(raw))
     if known is not None:
         return known
-    return raw.strip().lower().replace("_", " ")
+    name = raw.strip().lower()
+    if ":" in name:
+        return name
+    return name.replace("_", " ")
 
 
 def stored_vfs_objects(stored: dict[str, str]) -> str:
