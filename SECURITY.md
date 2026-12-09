@@ -195,3 +195,8 @@ re-measured after the fix. The reviews are listed at
   the path check on `vfs objects` depended on how the option's name was
   spelled. Fixed on the development branch the same day and shipped in
   0.3.3.
+- **December 2026, addendum** on 0.3.3 (commit `6ca95d7`), read and not run:
+  that remainder fixed, and with it no reported point from the three rounds
+  open. What was not changed is accepted and listed above. Still unmeasured:
+  that Samba reads the spellings as one option, and whether one of Samba's
+  further synonyms leads past a check.
