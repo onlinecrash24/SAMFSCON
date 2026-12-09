@@ -14,6 +14,42 @@ release.
 
 ---
 
+## 0.3.4 — 2026-12-09
+
+One fix, and it is not a security fix: four options this console offered
+have never taken effect. If you set a share's `full_audit` options here,
+read the second paragraph.
+
+**Module options with an underscore.** Every option's name was written with
+its underscores turned into spaces, on the belief that Samba reads
+`vfs_objects` as `vfs objects`. It does not. Samba compares option names
+without regard to case and white space and nothing else, and a module asks
+for its options under its own name. `full_audit:success`, `:failure`,
+`:facility` and `:priority` were therefore stored as `full audit:success`
+and so on: shown here as set, read by nothing on the server. The same went
+for any module option with an underscore typed in by hand, such as
+`streams_xattr:prefix`. A name with a colon in it now keeps its underscores.
+One of Samba's own options typed with an underscore is still written with
+the space, which is the name Samba knows.
+
+**If you set these options with 0.3.3 or earlier.** They did not apply: the
+share audited with the module's defaults, not with what was chosen here.
+After the upgrade the four options show as unset, which is what they are to
+the server, and the old value stands beside them as an unknown option named
+`full audit:…`. Set the option again and the misspelt entry is removed with
+it; the audit log records the old value as what was there before. Nothing is
+moved on its own.
+
+**Security review.** The reviewer read 0.3.3 and found the one remainder of
+the last round fixed; no reported point from the three rounds is open.
+SECURITY.md lists it.
+
+**Not verified.** Nothing was run against a file server. How Samba compares
+names was read in its source (`strwicmp`, `get_parametric_helper`,
+`vfs_full_audit.c`, on its master branch), not measured on a running one.
+
+---
+
 ## 0.3.3 — 2026-12-08
 
 One fix, from the reviewer's second re-measurement. It found everything in
